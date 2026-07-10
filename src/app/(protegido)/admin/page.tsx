@@ -1,0 +1,301 @@
+import Link from 'next/link';
+import {
+  AlertTriangle,
+  Building2,
+  CalendarClock,
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  FolderKanban,
+  Gavel,
+  HardHat,
+  Landmark,
+  Percent,
+  TrendingUp,
+} from 'lucide-react';
+
+import { CabecalhoPagina } from '@/components/comum/cabecalho-pagina';
+import { CartaoMetrica } from '@/components/comum/cartao-metrica';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Progress } from '@/components/ui/progress';
+import {
+  GraficoEvolucao,
+  GraficoPorBairro,
+  GraficoPorFase,
+  GraficoPorRisco,
+  GraficoPorSecretaria,
+  GraficoRankingSecretarias,
+} from '@/components/graficos/graficos-dashboard';
+import { MapaProjetosLazy } from '@/components/mapa/mapa-projetos-lazy';
+import { criarClienteServidor } from '@/lib/supabase/server';
+import { formatarMoedaCompacta, formatarNumero, formatarPercentual } from '@/lib/formatadores';
+
+export const metadata = { title: 'Dashboard' };
+
+// Dados operacionais mudam a cada envio de formulário; revalidação curta
+// mantém o painel atual sem consultar o banco a cada navegação.
+export const revalidate = 60;
+
+export default async function PaginaDashboard() {
+  const supabase = await criarClienteServidor();
+
+  const [resumo, porFase, porSecretaria, porRisco, porBairro, evolucao, rankingSecretarias, rankingEmpresas, mapa] =
+    await Promise.all([
+      supabase.from('vw_dashboard_resumo').select('*').single(),
+      supabase.from('vw_projetos_por_fase').select('*'),
+      supabase.from('vw_projetos_por_secretaria').select('*'),
+      supabase.from('vw_projetos_por_risco').select('*'),
+      supabase.from('vw_projetos_por_bairro').select('*'),
+      supabase.from('vw_evolucao_mensal').select('*'),
+      supabase.from('vw_ranking_secretarias').select('*').limit(8),
+      supabase.from('vw_ranking_empresas').select('*').limit(5),
+      supabase.from('vw_projetos_mapa').select('*'),
+    ]);
+
+  const r = resumo.data;
+
+  // As colunas de uma view são sempre nullable para o planner do Postgres.
+  // Normalizamos aqui, na fronteira, em vez de espalhar `?? 0` pelos gráficos.
+  const dadosFase = (porFase.data ?? []).map((d) => ({
+    fase: d.fase ?? 'cancelado',
+    total: Number(d.total ?? 0),
+  }));
+
+  const dadosSecretaria = (porSecretaria.data ?? []).map((d) => ({
+    secretaria: d.secretaria ?? '—',
+    sigla: d.sigla ?? '—',
+    total: Number(d.total ?? 0),
+    planejamento: Number(d.planejamento ?? 0),
+    licitacao: Number(d.licitacao ?? 0),
+    execucao: Number(d.execucao ?? 0),
+    concluido: Number(d.concluido ?? 0),
+  }));
+
+  const dadosRisco = (porRisco.data ?? []).map((d) => ({
+    risco: d.risco ?? 'nenhum',
+    total: Number(d.total ?? 0),
+  }));
+
+  const dadosBairro = (porBairro.data ?? []).map((d) => ({
+    bairro: d.bairro ?? '—',
+    total: Number(d.total ?? 0),
+  }));
+
+  const dadosEvolucao = (evolucao.data ?? []).map((d) => ({
+    competencia: d.competencia ?? '',
+    projetos_criados: Number(d.projetos_criados ?? 0),
+    submissoes_enviadas: Number(d.submissoes_enviadas ?? 0),
+  }));
+
+  const dadosRanking = (rankingSecretarias.data ?? []).map((d) => ({
+    sigla: d.sigla ?? '—',
+    nome: d.nome ?? '—',
+    valor_total: Number(d.valor_total ?? 0),
+    media_execucao: Number(d.media_execucao ?? 0),
+  }));
+
+  return (
+    <>
+      <CabecalhoPagina
+        titulo="Dashboard"
+        descricao="Visão consolidada dos projetos e obras da Secretaria Municipal de Grandes Obras."
+        acoes={
+          <Button variant="outline" render={<Link href="/admin/projetos" />}>
+            Ver projetos
+          </Button>
+        }
+      />
+
+      {/* Cards principais */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <CartaoMetrica
+          rotulo="Formulários enviados"
+          valor={formatarNumero(r?.total_submissoes ?? 0)}
+          icone={ClipboardList}
+          tom="info"
+          detalhe={`${formatarNumero(r?.total_rascunhos ?? 0)} em rascunho`}
+        />
+        <CartaoMetrica
+          rotulo="Projetos ativos"
+          valor={formatarNumero(r?.total_projetos ?? 0)}
+          icone={FolderKanban}
+        />
+        <CartaoMetrica
+          rotulo="Secretarias envolvidas"
+          valor={formatarNumero(r?.total_secretarias_ativas ?? 0)}
+          icone={Landmark}
+        />
+        <CartaoMetrica
+          rotulo="Empresas contratadas"
+          valor={formatarNumero(r?.total_empresas_ativas ?? 0)}
+          icone={Building2}
+        />
+      </div>
+
+      {/* Fases */}
+      <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <CartaoMetrica
+          rotulo="Em planejamento"
+          valor={formatarNumero(r?.em_planejamento ?? 0)}
+          icone={ClipboardList}
+          tom="info"
+        />
+        <CartaoMetrica
+          rotulo="Em licitação"
+          valor={formatarNumero(r?.em_licitacao ?? 0)}
+          icone={Gavel}
+          tom="neutro"
+        />
+        <CartaoMetrica
+          rotulo="Em execução"
+          valor={formatarNumero(r?.em_execucao ?? 0)}
+          icone={HardHat}
+          tom="atencao"
+        />
+        <CartaoMetrica
+          rotulo="Concluídos"
+          valor={formatarNumero(r?.concluidos ?? 0)}
+          icone={CheckCircle2}
+          tom="positivo"
+        />
+      </div>
+
+      {/* Alertas */}
+      <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <CartaoMetrica
+          rotulo="Projetos atrasados"
+          valor={formatarNumero(r?.atrasados ?? 0)}
+          icone={CalendarClock}
+          tom="critico"
+        />
+        <CartaoMetrica
+          rotulo="Risco alto"
+          valor={formatarNumero(r?.risco_alto ?? 0)}
+          icone={AlertTriangle}
+          tom="critico"
+        />
+        <CartaoMetrica
+          rotulo="Sem atualização"
+          valor={formatarNumero(r?.sem_atualizacao ?? 0)}
+          icone={Clock}
+          tom="atencao"
+          detalhe="Há mais de 30 dias"
+        />
+        <CartaoMetrica
+          rotulo="Preenchimento médio"
+          valor={formatarPercentual(r?.media_preenchimento ?? 0)}
+          icone={Percent}
+          tom="neutro"
+        />
+      </div>
+
+      {/* Financeiro + execução */}
+      <div className="mt-3 grid gap-3 lg:grid-cols-3">
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium">Valores do portfólio</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {[
+              { rotulo: 'Estimado', valor: r?.valor_total_estimado },
+              { rotulo: 'Contratado', valor: r?.valor_total_contratado },
+              { rotulo: 'Executado', valor: r?.valor_total_executado },
+            ].map((linha) => (
+              <div key={linha.rotulo} className="flex items-baseline justify-between">
+                <span className="text-muted-foreground text-xs">{linha.rotulo}</span>
+                <span className="font-semibold tabular-nums">{formatarMoedaCompacta(linha.valor ?? 0)}</span>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-1.5 text-sm font-medium">
+              <TrendingUp className="size-4" />
+              Execução média das obras
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-5 sm:grid-cols-2">
+            <div>
+              <div className="mb-1.5 flex items-baseline justify-between">
+                <span className="text-muted-foreground text-xs">Física</span>
+                <span className="text-sm font-semibold tabular-nums">
+                  {formatarPercentual(r?.media_execucao_fisica ?? 0)}
+                </span>
+              </div>
+              <Progress value={Number(r?.media_execucao_fisica ?? 0)} className="h-2" />
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex items-baseline justify-between">
+                <span className="text-muted-foreground text-xs">Financeira</span>
+                <span className="text-sm font-semibold tabular-nums">
+                  {formatarPercentual(r?.media_execucao_financeira ?? 0)}
+                </span>
+              </div>
+              <Progress value={Number(r?.media_execucao_financeira ?? 0)} className="h-2" />
+            </div>
+
+            <p className="text-muted-foreground text-xs sm:col-span-2">
+              Média entre as obras na fase de execução. Uma execução financeira muito acima da física
+              costuma indicar medição adiantada.
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Gráficos */}
+      <div className="mt-3 grid gap-3 lg:grid-cols-2">
+        <GraficoEvolucao dados={dadosEvolucao} />
+        <GraficoPorFase dados={dadosFase} />
+        <GraficoPorSecretaria dados={dadosSecretaria} />
+        <GraficoRankingSecretarias dados={dadosRanking} />
+        <GraficoPorBairro dados={dadosBairro} />
+        <GraficoPorRisco dados={dadosRisco} />
+      </div>
+
+      {/* Ranking de empresas */}
+      {(rankingEmpresas.data?.length ?? 0) > 0 && (
+        <Card className="mt-3">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-medium">Ranking de empresas</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="divide-border divide-y">
+              {(rankingEmpresas.data ?? []).map((e, i) => (
+                <li key={e.id} className="flex items-center gap-3 py-2.5">
+                  <span className="text-muted-foreground w-5 text-xs tabular-nums">{i + 1}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{e.razao_social}</p>
+                    <p className="text-muted-foreground text-xs">
+                      {formatarNumero(e.total_obras)} obra(s) · {formatarPercentual(e.media_execucao)} executado
+                    </p>
+                  </div>
+                  <span className="text-sm font-semibold tabular-nums">
+                    {formatarMoedaCompacta(e.valor_total ?? 0)}
+                  </span>
+                  {(e.obras_atrasadas ?? 0) > 0 && (
+                    <span className="text-xs text-red-400">{e.obras_atrasadas} atrasada(s)</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Mapa */}
+      <div className="mt-3">
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="text-sm font-medium">Distribuição geográfica</h2>
+          <Button variant="ghost" size="sm" render={<Link href="/admin/mapa" />}>
+            Abrir mapa completo
+          </Button>
+        </div>
+        <MapaProjetosLazy projetos={mapa.data ?? []} altura={420} />
+      </div>
+    </>
+  );
+}

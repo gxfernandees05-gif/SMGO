@@ -1,0 +1,7 @@
+# Não precisam ir para a build de produção na Vercel:
+scripts/dev
+supabase
+docs
+formularios
+*.md
+.claude

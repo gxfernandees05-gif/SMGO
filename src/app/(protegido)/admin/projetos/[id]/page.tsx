@@ -1,0 +1,377 @@
+import { notFound } from 'next/navigation';
+import Link from 'next/link';
+import {
+  ArrowLeft,
+  Building2,
+  CalendarClock,
+  FileText,
+  History,
+  Landmark,
+  MapPin,
+  MessageSquare,
+  Milestone,
+  User,
+} from 'lucide-react';
+
+import { CabecalhoPagina } from '@/components/comum/cabecalho-pagina';
+import {
+  EtiquetaCronograma,
+  EtiquetaFase,
+  EtiquetaPrioridade,
+  EtiquetaRisco,
+  EtiquetaSubmissao,
+} from '@/components/comum/etiquetas';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Progress } from '@/components/ui/progress';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Badge } from '@/components/ui/badge';
+import { criarClienteServidor } from '@/lib/supabase/server';
+import {
+  formatarBytes,
+  formatarData,
+  formatarDataHora,
+  formatarMoeda,
+  formatarPercentual,
+  formatarRelativo,
+  rotular,
+} from '@/lib/formatadores';
+import { Comentarios } from '@/components/projetos/comentarios';
+
+type Props = { params: Promise<{ id: string }> };
+
+export async function generateMetadata({ params }: Props) {
+  const { id } = await params;
+  const supabase = await criarClienteServidor();
+  const { data } = await supabase.from('projetos').select('nome, codigo').eq('id', id).single();
+
+  return { title: data ? `${data.codigo} — ${data.nome}` : 'Projeto' };
+}
+
+function Dado({ rotulo, children }: { rotulo: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <dt className="text-muted-foreground text-xs">{rotulo}</dt>
+      <dd className="mt-0.5 text-sm font-medium">{children}</dd>
+    </div>
+  );
+}
+
+export default async function PaginaDetalheProjeto({ params }: Props) {
+  const { id } = await params;
+  const supabase = await criarClienteServidor();
+
+  const { data: projeto } = await supabase
+    .from('projetos')
+    .select(
+      '*, secretarias(nome, sigla), empresas(razao_social, cnpj), bairros(nome), profiles!projetos_responsavel_id_fkey(nome_completo)',
+    )
+    .eq('id', id)
+    .single();
+
+  if (!projeto) notFound();
+
+  const [eventos, submissoes, arquivos, historico] = await Promise.all([
+    supabase
+      .from('projeto_eventos')
+      .select('*, profiles(nome_completo)')
+      .eq('projeto_id', id)
+      .order('ocorrido_em', { ascending: false }),
+    supabase
+      .from('vw_submissoes_listagem')
+      .select('*')
+      .eq('projeto_id', id)
+      .order('submitted_at', { ascending: false }),
+    supabase
+      .from('arquivos')
+      .select('*')
+      .eq('projeto_id', id)
+      .is('deleted_at', null)
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('historico')
+      .select('*, profiles(nome_completo)')
+      .eq('tabela', 'projetos')
+      .eq('registro_id', id)
+      .order('created_at', { ascending: false })
+      .limit(100),
+  ]);
+
+  const percentual =
+    projeto.fase === 'execucao' ? projeto.percentual_fisico : projeto.percentual_desenvolvimento;
+
+  return (
+    <>
+      <Button variant="ghost" size="sm" className="-ml-2 mb-3" render={<Link href="/admin/projetos" />}>
+        <ArrowLeft className="mr-1.5 size-4" />
+        Projetos
+      </Button>
+
+      <CabecalhoPagina
+        titulo={projeto.nome}
+        descricao={projeto.objetivo ?? undefined}
+        acoes={
+          <Badge variant="outline" className="font-mono">
+            {projeto.codigo}
+          </Badge>
+        }
+      />
+
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <EtiquetaFase valor={projeto.fase} />
+        <EtiquetaRisco valor={projeto.risco} />
+        {projeto.prioridade && <EtiquetaPrioridade valor={projeto.prioridade} />}
+        {projeto.situacao_cronograma && <EtiquetaCronograma valor={projeto.situacao_cronograma} />}
+        {projeto.estruturante && <Badge variant="secondary">Estruturante</Badge>}
+        {projeto.dias_atraso > 0 && (
+          <Badge variant="destructive">{projeto.dias_atraso} dias de atraso</Badge>
+        )}
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        {/* Ficha */}
+        <Card className="lg:col-span-2">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-medium">Ficha do empreendimento</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+              <Dado rotulo="Secretaria">
+                <span className="flex items-center gap-1.5">
+                  <Landmark className="text-muted-foreground size-3.5" />
+                  {projeto.secretarias?.sigla ?? '—'}
+                </span>
+              </Dado>
+
+              <Dado rotulo="Empresa">
+                <span className="flex items-center gap-1.5">
+                  <Building2 className="text-muted-foreground size-3.5" />
+                  <span className="truncate">{projeto.empresas?.razao_social ?? '—'}</span>
+                </span>
+              </Dado>
+
+              <Dado rotulo="Bairro">
+                <span className="flex items-center gap-1.5">
+                  <MapPin className="text-muted-foreground size-3.5" />
+                  {projeto.bairros?.nome ?? '—'}
+                </span>
+              </Dado>
+
+              <Dado rotulo="Responsável">
+                <span className="flex items-center gap-1.5">
+                  <User className="text-muted-foreground size-3.5" />
+                  {projeto.profiles?.nome_completo ?? '—'}
+                </span>
+              </Dado>
+
+              <Dado rotulo="Área temática">{rotular(projeto.area_tematica)}</Dado>
+              <Dado rotulo="Endereço">{projeto.endereco ?? '—'}</Dado>
+
+              <Dado rotulo="Início">{formatarData(projeto.data_inicio)}</Dado>
+              <Dado rotulo="Conclusão prevista">{formatarData(projeto.data_prevista_conclusao)}</Dado>
+              <Dado rotulo="Última atualização">{formatarRelativo(projeto.ultima_atualizacao)}</Dado>
+            </dl>
+
+            <div className="mt-6 grid gap-4 sm:grid-cols-2">
+              <div>
+                <div className="mb-1.5 flex items-baseline justify-between">
+                  <span className="text-muted-foreground text-xs">
+                    {projeto.fase === 'execucao' ? 'Execução física' : 'Desenvolvimento'}
+                  </span>
+                  <span className="text-sm font-semibold tabular-nums">
+                    {formatarPercentual(percentual)}
+                  </span>
+                </div>
+                <Progress value={Number(percentual ?? 0)} className="h-2" />
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex items-baseline justify-between">
+                  <span className="text-muted-foreground text-xs">Execução financeira</span>
+                  <span className="text-sm font-semibold tabular-nums">
+                    {formatarPercentual(projeto.percentual_financeiro)}
+                  </span>
+                </div>
+                <Progress value={Number(projeto.percentual_financeiro ?? 0)} className="h-2" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Valores */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-medium">Valores</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2.5">
+            {[
+              ['Estimado', projeto.valor_estimado],
+              ['Orçado', projeto.valor_orcado],
+              ['Contratado', projeto.valor_contratado],
+              ['Executado', projeto.valor_executado],
+              ['Aditivos', projeto.valor_aditivos],
+            ].map(([rotulo, valor]) => (
+              <div key={String(rotulo)} className="flex items-baseline justify-between gap-2">
+                <span className="text-muted-foreground text-xs">{rotulo}</span>
+                <span className="text-sm font-medium tabular-nums">
+                  {formatarMoeda(valor as number | null)}
+                </span>
+              </div>
+            ))}
+
+            {projeto.latitude && projeto.longitude && (
+              <p className="text-muted-foreground border-t pt-2.5 font-mono text-[11px]">
+                {Number(projeto.latitude).toFixed(5)}, {Number(projeto.longitude).toFixed(5)}
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Tabs defaultValue="timeline" className="mt-4">
+        <TabsList>
+          <TabsTrigger value="timeline">
+            <Milestone className="mr-1.5 size-3.5" />
+            Timeline
+          </TabsTrigger>
+          <TabsTrigger value="submissoes">Submissões ({submissoes.data?.length ?? 0})</TabsTrigger>
+          <TabsTrigger value="arquivos">Arquivos ({arquivos.data?.length ?? 0})</TabsTrigger>
+          <TabsTrigger value="historico">
+            <History className="mr-1.5 size-3.5" />
+            Histórico
+          </TabsTrigger>
+          <TabsTrigger value="comentarios">
+            <MessageSquare className="mr-1.5 size-3.5" />
+            Comentários
+          </TabsTrigger>
+        </TabsList>
+
+        {/* Timeline */}
+        <TabsContent value="timeline" className="mt-4">
+          <Card>
+            <CardContent className="p-5">
+              {(eventos.data?.length ?? 0) === 0 ? (
+                <p className="text-muted-foreground py-6 text-center text-sm">Nenhum evento registrado.</p>
+              ) : (
+                <ol className="relative space-y-5 border-l pl-5">
+                  {(eventos.data ?? []).map((e) => (
+                    <li key={e.id} className="relative">
+                      <span className="bg-primary absolute top-1.5 -left-[23px] size-2 rounded-full ring-4 ring-[var(--card)]" />
+                      <p className="text-sm font-medium">{e.titulo}</p>
+                      {e.descricao && <p className="text-muted-foreground text-xs">{e.descricao}</p>}
+                      <p className="text-muted-foreground mt-0.5 text-[11px]">
+                        {formatarDataHora(e.ocorrido_em)}
+                        {e.profiles?.nome_completo && ` · ${e.profiles.nome_completo}`}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Submissões */}
+        <TabsContent value="submissoes" className="mt-4">
+          <Card>
+            <CardContent className="p-5">
+              {(submissoes.data?.length ?? 0) === 0 ? (
+                <p className="text-muted-foreground py-6 text-center text-sm">
+                  Nenhuma submissão vinculada.
+                </p>
+              ) : (
+                <ul className="divide-border divide-y">
+                  {(submissoes.data ?? []).map((s) => (
+                    <li key={s.id} className="flex items-center gap-3 py-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">{s.form_nome}</p>
+                        <p className="text-muted-foreground text-xs">
+                          <span className="font-mono">{s.protocolo}</span> · versão {s.form_versao} ·{' '}
+                          {s.autor_nome}
+                        </p>
+                      </div>
+                      <EtiquetaSubmissao valor={s.status} />
+                      <span className="text-muted-foreground w-28 text-right text-xs">
+                        {formatarData(s.submitted_at)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Arquivos */}
+        <TabsContent value="arquivos" className="mt-4">
+          <Card>
+            <CardContent className="p-5">
+              {(arquivos.data?.length ?? 0) === 0 ? (
+                <p className="text-muted-foreground py-6 text-center text-sm">Nenhum arquivo anexado.</p>
+              ) : (
+                <ul className="divide-border divide-y">
+                  {(arquivos.data ?? []).map((a) => (
+                    <li key={a.id} className="flex items-center gap-3 py-2.5">
+                      <FileText className="text-muted-foreground size-4 shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm">{a.nome}</p>
+                        <p className="text-muted-foreground text-xs">
+                          v{a.versao} · {formatarBytes(a.tamanho_bytes)} · {formatarData(a.created_at)}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Histórico */}
+        <TabsContent value="historico" className="mt-4">
+          <Card>
+            <CardContent className="p-5">
+              {(historico.data?.length ?? 0) === 0 ? (
+                <p className="text-muted-foreground py-6 text-center text-sm">Sem alterações registradas.</p>
+              ) : (
+                <ul className="divide-border divide-y text-sm">
+                  {(historico.data ?? []).map((h) => (
+                    <li key={h.id} className="py-2.5">
+                      <div className="flex flex-wrap items-baseline gap-x-2">
+                        <span className="font-medium">
+                          {h.acao === 'insert' ? 'Criado' : h.acao === 'delete' ? 'Excluído' : h.campo}
+                        </span>
+                        {h.acao === 'update' && (
+                          <span className="text-muted-foreground text-xs">
+                            <span className="line-through">{h.valor_antigo ?? '—'}</span>
+                            {' → '}
+                            <span className="text-foreground">{h.valor_novo ?? '—'}</span>
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-muted-foreground mt-0.5 text-[11px]">
+                        {formatarDataHora(h.created_at)}
+                        {h.profiles?.nome_completo && ` · ${h.profiles.nome_completo}`}
+                        {h.ip && ` · ${h.ip}`}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Comentários */}
+        <TabsContent value="comentarios" className="mt-4">
+          <Comentarios projetoId={id} />
+        </TabsContent>
+      </Tabs>
+
+      <p className="text-muted-foreground mt-6 flex items-center gap-1.5 text-xs">
+        <CalendarClock className="size-3.5" />
+        Criado em {formatarDataHora(projeto.created_at)}. Todo o histórico é imutável.
+      </p>
+    </>
+  );
+}
