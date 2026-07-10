@@ -79,7 +79,9 @@
       "Bash(curl -s -m 60 -o __TRACKED_VAR__/pub.html http://localhost:3002/f/__TRACKED_VAR__)",
       "Bash(rm -f .tmp-token)",
       "Bash(curl -s -o /dev/null -w \"  /login -> HTTP %{http_code}  em %{time_total}s\\\\n\" -m 20 \"http://localhost:3002/login\")",
-      "Bash(echo \"email: $\\(git config user.email\\)\")"
+      "Bash(echo \"email: $\\(git config user.email\\)\")",
+      "Bash(printf 'scripts\\\\n')",
+      "Bash(git commit -q -m 'Adiciona script de envio de variaveis para a Vercel *)"
     ]
   }
 }
