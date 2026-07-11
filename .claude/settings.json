@@ -81,7 +81,12 @@
       "Bash(curl -s -o /dev/null -w \"  /login -> HTTP %{http_code}  em %{time_total}s\\\\n\" -m 20 \"http://localhost:3002/login\")",
       "Bash(echo \"email: $\\(git config user.email\\)\")",
       "Bash(printf 'scripts\\\\n')",
-      "Bash(git commit -q -m 'Adiciona script de envio de variaveis para a Vercel *)"
+      "Bash(git commit -q -m 'Adiciona script de envio de variaveis para a Vercel *)",
+      "Bash(curl -s -I -m 30 https://smgo-ten.vercel.app/login)",
+      "Bash(node -e \"const d=require\\('./.vercel/project.json'\\);console.log\\('  nome:',d.projectName||'?','| id:',\\(d.projectId||''\\).slice\\(0,12\\)+'...'\\)\")",
+      "Bash(npm uninstall *)",
+      "Bash(node -e \"const p=require\\('./package.json'\\);const d=p.devDependencies||{};console.log\\('embedded-postgres:', d['embedded-postgres']||'REMOVIDO'\\);console.log\\('pg:', d['pg']||'\\(fora\\)'\\);\")",
+      "Bash(git commit -q -m 'Remove embedded-postgres das deps de deploy \\(binarios pesados, so uso em teste local\\) *)"
     ]
   }
 }
