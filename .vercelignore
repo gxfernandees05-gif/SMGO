@@ -1,8 +1,9 @@
-# Não precisam ir para a build de produção na Vercel:
-scripts/dev
-supabase
-docs
-formularios
+# Excluídos do envio à Vercel (não são necessários na build de produção).
+# A barra inicial ANCORA na raiz — sem ela, "supabase" casaria também com
+# src/lib/supabase e quebraria o build (Module not found).
+/scripts
+/supabase
+/docs
+/formularios
+/.claude
 *.md
-.claude
-scripts

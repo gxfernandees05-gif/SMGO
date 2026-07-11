@@ -86,7 +86,13 @@
       "Bash(node -e \"const d=require\\('./.vercel/project.json'\\);console.log\\('  nome:',d.projectName||'?','| id:',\\(d.projectId||''\\).slice\\(0,12\\)+'...'\\)\")",
       "Bash(npm uninstall *)",
       "Bash(node -e \"const p=require\\('./package.json'\\);const d=p.devDependencies||{};console.log\\('embedded-postgres:', d['embedded-postgres']||'REMOVIDO'\\);console.log\\('pg:', d['pg']||'\\(fora\\)'\\);\")",
-      "Bash(git commit -q -m 'Remove embedded-postgres das deps de deploy \\(binarios pesados, so uso em teste local\\) *)"
+      "Bash(git commit -q -m 'Remove embedded-postgres das deps de deploy \\(binarios pesados, so uso em teste local\\) *)",
+      "Bash(node -e \"let s='';process.stdin.on\\('data',d=>s+=d\\).on\\('end',\\(\\)=>{try{const j=JSON.parse\\(s\\);const d=j.deployments?.[0]||{};console.log\\('  url:',d.url\\);console.log\\('  readyState:',d.readyState||d.state\\);console.log\\('  ready/error substate:',JSON.stringify\\(d.readySubstate||d.errorCode||d.errorMessage||'?'\\)\\);}catch\\(e\\){console.log\\(s.slice\\(0,400\\)\\)}}\\)\")",
+      "Bash(node -e \"let s='';process.stdin.on\\('data',d=>s+=d\\).on\\('end',\\(\\)=>{try{const j=JSON.parse\\(s\\);const u=j.user||j;console.log\\('  email:',u.email\\);console.log\\('  username:',u.username\\);console.log\\('  emails secundarios:',JSON.stringify\\(\\(u.emails||[]\\).map\\(e=>e.email||e\\)\\)\\);}catch\\(e\\){console.log\\(s.slice\\(0,300\\)\\)}}\\)\")",
+      "Bash(git commit *)",
+      "Bash(cp \"C:/Users/gxfer/AppData/Local/Temp/claude/c--Users-gxfer-SMGO/373f0e9d-295f-4e47-b97c-ed79430da50c/scratchpad/status.mjs\" .status.mjs)",
+      "Bash(node .status.mjs)",
+      "Bash(rm -f .status.mjs)"
     ]
   }
 }
