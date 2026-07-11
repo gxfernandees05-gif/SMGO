@@ -100,7 +100,17 @@
       "Bash(node -e \"let s='';process.stdin.on\\('data',d=>s+=d\\).on\\('end',\\(\\)=>{const j=JSON.parse\\(s\\);console.log\\('  framework:',JSON.stringify\\(j.framework\\)\\);console.log\\('  buildCommand:',JSON.stringify\\(j.buildCommand\\)\\);console.log\\('  outputDirectory:',JSON.stringify\\(j.outputDirectory\\)\\);console.log\\('  rootDirectory:',JSON.stringify\\(j.rootDirectory\\)\\);console.log\\('  installCommand:',JSON.stringify\\(j.installCommand\\)\\);console.log\\('  devCommand:',JSON.stringify\\(j.devCommand\\)\\);}\\)\")",
       "Bash(node -e \"console.log\\('resend =>', require\\('./package.json'\\).dependencies.resend\\)\")",
       "Bash(node --check scripts/deploy/set-vercel-env.mjs)",
-      "Bash(git commit -q -m 'E-mail: envio do link publico por Resend \\(convite ao criar + acao na tabela\\) *)"
+      "Bash(git commit -q -m 'E-mail: envio do link publico por Resend \\(convite ao criar + acao na tabela\\) *)",
+      "Bash(cd \"C:/Users/gxfer/SMGO\" && echo \"=== parseMoedaBR e formatadores de moeda ===\" && grep -n \"parseMoedaBR\\\\|formatarMoeda\\\\|Intl.NumberFormat\\\\|function formatar\" src/lib/formatadores.ts | head; echo; echo \"=== corpo do parseMoedaBR ===\" && sed -n '/export function parseMoedaBR/,/^}/p' src/lib/formatadores.ts)",
+      "Bash(node -e \"console.log\\('embedded-postgres em deps?', !!\\(require\\('./package.json'\\).devDependencies?.['embedded-postgres']||require\\('./package.json'\\).dependencies?.['embedded-postgres']\\)\\)\")",
+      "Bash(node -e \"console.log\\('presente em node_modules?', require\\('fs'\\).existsSync\\('node_modules/embedded-postgres'\\)\\)\")",
+      "Bash(powershell -Command \"Get-Process postgres -ErrorAction SilentlyContinue | Stop-Process -Force\")",
+      "Bash(node scripts/dev/test-links-projeto.mjs)",
+      "Bash(node -e \"console.log\\('db:test:projeto no package.json?', !!require\\('./package.json'\\).scripts['db:test:projeto']\\)\")",
+      "Bash(git commit -q -m 'Links por projeto: progressao de fase com prefill das Informacoes Gerais *)"
+    ],
+    "additionalDirectories": [
+      "c:\\Users\\gxfer\\SMGO\\src\\lib"
     ]
   }
 }

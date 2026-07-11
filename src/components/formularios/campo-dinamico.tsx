@@ -18,7 +18,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { useOpcoesDinamicas } from '@/hooks/use-opcoes-dinamicas';
 import { formatarCnpj, formatarTelefone } from '@/lib/validadores';
-import { parseMoedaBR } from '@/lib/formatadores';
+import { parseMoedaBR, formatarMoedaEntrada } from '@/lib/formatadores';
 import { chaveTextoLivre, type CampoFormulario, type Coordenadas, type ArquivoAnexado } from '@/lib/formularios/tipos';
 import { CampoCoordenadas } from './campo-coordenadas';
 import { CampoArquivo } from './campo-arquivo';
@@ -79,11 +79,11 @@ function EntradaMoeda({
   desabilitado?: boolean;
   invalido?: boolean;
 }) {
-  const paraTexto = (v: number | null) => (v === null || v === undefined ? '' : String(v).replace('.', ','));
-  const [texto, setTexto] = useState(() => paraTexto(valor));
+  // Exibe com separador de milhar: 50000 -> "50.000,00".
+  const [texto, setTexto] = useState(() => formatarMoedaEntrada(valor));
 
   useEffect(() => {
-    if (parseMoedaBR(texto) !== valor) setTexto(paraTexto(valor));
+    if (parseMoedaBR(texto) !== valor) setTexto(formatarMoedaEntrada(valor));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [valor]);
 
@@ -104,9 +104,9 @@ function EntradaMoeda({
           onChange(parseMoedaBR(e.target.value));
         }}
         onBlur={() => {
-          // Normaliza a exibição só ao sair do campo.
+          // Ao sair do campo, normaliza para "50.000,00".
           const n = parseMoedaBR(texto);
-          if (n !== null) setTexto(n.toFixed(2).replace('.', ','));
+          if (n !== null) setTexto(formatarMoedaEntrada(n));
           onBlur();
         }}
         aria-invalid={invalido}

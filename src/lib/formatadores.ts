@@ -11,6 +11,13 @@ const numeroBR = new Intl.NumberFormat('pt-BR', {
   maximumFractionDigits: 2,
 });
 
+// Para o campo de entrada de moeda: separador de milhar e SEMPRE 2 casas,
+// sem o "R$" (o input já mostra o prefixo). Ex.: 50000 -> "50.000,00".
+const moedaEntradaBR = new Intl.NumberFormat('pt-BR', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
 const compacto = new Intl.NumberFormat('pt-BR', {
   notation: 'compact',
   maximumFractionDigits: 1,
@@ -33,6 +40,12 @@ export function formatarNumero(valor: number | string | null | undefined): strin
   if (valor === null || valor === undefined || valor === '') return '—';
   const n = typeof valor === 'string' ? Number(valor) : valor;
   return Number.isFinite(n) ? numeroBR.format(n) : '—';
+}
+
+/** Valor de moeda para exibição dentro do input, sem "R$". Ex.: 50000 -> "50.000,00". */
+export function formatarMoedaEntrada(valor: number | null | undefined): string {
+  if (valor === null || valor === undefined || !Number.isFinite(valor)) return '';
+  return moedaEntradaBR.format(valor);
 }
 
 export function formatarPercentual(valor: number | string | null | undefined, casas = 1): string {

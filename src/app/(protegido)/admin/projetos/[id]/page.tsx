@@ -37,6 +37,8 @@ import {
   rotular,
 } from '@/lib/formatadores';
 import { Comentarios } from '@/components/projetos/comentarios';
+import { siteUrl } from '@/lib/env';
+import { GerarLinkProjeto } from './gerar-link-projeto';
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -111,9 +113,12 @@ export default async function PaginaDetalheProjeto({ params }: Props) {
         titulo={projeto.nome}
         descricao={projeto.objetivo ?? undefined}
         acoes={
-          <Badge variant="outline" className="font-mono">
-            {projeto.codigo}
-          </Badge>
+          <div className="flex items-center gap-2">
+            <GerarLinkProjeto projetoId={projeto.id} fase={projeto.fase} baseUrl={siteUrl} />
+            <Badge variant="outline" className="font-mono">
+              {projeto.codigo}
+            </Badge>
+          </div>
         }
       />
 

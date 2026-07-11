@@ -86,6 +86,82 @@ export async function alternarLinkPublico(id: string, ativo: boolean): Promise<R
   return { ok: true, dados: undefined };
 }
 
+// Ordem das fases que têm formulário próprio. concluido/paralisado/cancelado
+// não têm "próxima fase" a preencher.
+const ORDEM_FASES = ['planejamento', 'licitacao', 'execucao'] as const;
+type FaseComForm = (typeof ORDEM_FASES)[number];
+
+/**
+ * Gera um link público AMARRADO a um projeto.
+ *
+ *   'atualizar' → formulário da fase ATUAL do projeto (corrige os dados).
+ *   'proxima'   → formulário da PRÓXIMA fase (avança o projeto).
+ *
+ * O envio por esse link atualiza o projeto (após aprovação) em vez de criar
+ * outro, e leva as Informações Gerais pré-preenchidas.
+ */
+export async function criarLinkDoProjeto(
+  projetoId: string,
+  tipo: 'atualizar' | 'proxima',
+): Promise<ResultadoAcao<{ id: string; token: string }>> {
+  await exigirAdmin();
+
+  const supabase = await criarClienteServidor();
+
+  const { data: projeto } = await supabase
+    .from('projetos')
+    .select('id, secretaria_id, fase')
+    .eq('id', projetoId)
+    .single();
+
+  if (!projeto) return { ok: false, erro: 'Projeto não encontrado.' };
+  if (!projeto.secretaria_id) {
+    return { ok: false, erro: 'O projeto não tem secretaria definida. Defina-a antes de gerar o link.' };
+  }
+
+  const indiceAtual = ORDEM_FASES.indexOf(projeto.fase as FaseComForm);
+  if (indiceAtual < 0) {
+    return { ok: false, erro: `Não há formulário para a fase "${projeto.fase}".` };
+  }
+
+  const faseAlvo = tipo === 'atualizar' ? ORDEM_FASES[indiceAtual] : ORDEM_FASES[indiceAtual + 1];
+  if (!faseAlvo) {
+    return { ok: false, erro: 'Este projeto já está na última fase (Execução).' };
+  }
+
+  const { data: form } = await supabase
+    .from('forms')
+    .select('id, nome')
+    .eq('fase_alvo', faseAlvo)
+    .eq('ativo', true)
+    .maybeSingle();
+
+  if (!form) return { ok: false, erro: `Nenhum formulário ativo para a fase "${faseAlvo}".` };
+
+  const { data, error } = await supabase
+    .from('links_publicos')
+    .insert({
+      form_id: form.id,
+      secretaria_id: projeto.secretaria_id,
+      projeto_id: projeto.id,
+      descricao: tipo === 'atualizar' ? 'Atualização da fase atual' : `Avanço para ${faseAlvo}`,
+    })
+    .select('id, token')
+    .single();
+
+  if (error) return { ok: false, erro: error.message };
+
+  await supabase.rpc('registrar_auditoria', {
+    p_acao: 'criacao',
+    p_entidade: 'links_publicos',
+    p_entidade_id: data.id,
+    p_descricao: `Link ${tipo === 'atualizar' ? 'de atualização' : `de avanço (${faseAlvo})`} gerado para o projeto.`,
+  });
+
+  revalidatePath(`/admin/projetos/${projetoId}`);
+  return { ok: true, dados: { id: data.id, token: data.token } };
+}
+
 /**
  * Envia o link de um formulário público por e-mail.
  *

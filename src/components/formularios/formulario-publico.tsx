@@ -67,12 +67,14 @@ export function FormularioPublico({ token, dados }: { token: string; dados: Dado
   const esquema = useMemo(() => construirEsquema(schema), [schema]);
 
   const iniciais = useMemo(() => {
-    const salvos = lerRascunho(token) ?? {};
+    // Prefill (Informações Gerais da fase anterior) é a base; o rascunho local,
+    // se existir, tem prioridade — a pessoa pode ter começado a editar.
+    const salvos = { ...dados.prefill, ...(lerRascunho(token) ?? {}) };
     // A secretaria vem do link e não é escolha de quem preenche.
     const campoSecretaria = campos.find((c) => c.config.fonte === 'secretarias');
     if (campoSecretaria) salvos[campoSecretaria.chave] = dados.secretaria.id;
     return valoresIniciais(schema, salvos);
-  }, [schema, campos, token, dados.secretaria.id]);
+  }, [schema, campos, token, dados.secretaria.id, dados.prefill]);
 
   const {
     control,
@@ -172,6 +174,15 @@ export function FormularioPublico({ token, dados }: { token: string; dados: Dado
         </div>
 
         <h1 className="text-xl font-semibold tracking-tight">{dados.form_nome}</h1>
+
+        {dados.projeto && (
+          <p className="text-muted-foreground mt-1 text-sm">
+            Continuação do projeto{' '}
+            <strong className="text-foreground">{dados.projeto.nome}</strong>{' '}
+            <span className="font-mono text-xs">({dados.projeto.codigo})</span>. As Informações
+            Gerais já vêm preenchidas — confira e ajuste se necessário.
+          </p>
+        )}
 
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Badge variant="secondary">{dados.secretaria.sigla}</Badge>

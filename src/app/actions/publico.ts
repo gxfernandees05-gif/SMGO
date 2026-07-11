@@ -18,6 +18,10 @@ export type FormularioPublico = {
   versao: number;
   schema: SchemaFormulario;
   secretaria: { id: string; nome: string; sigla: string };
+  // Preenchido quando o link está amarrado a um projeto (progressão de fase).
+  projeto: { id: string; codigo: string; nome: string; fase: string } | null;
+  // Valores das Informações Gerais para pré-preencher (vazio se link sem projeto).
+  prefill: ValoresFormulario;
   opcoes: {
     bairros: Array<{ valor: string; rotulo: string }>;
     empresas: Array<{ valor: string; rotulo: string }>;

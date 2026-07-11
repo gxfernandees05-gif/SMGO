@@ -656,6 +656,7 @@ export type Database = {
           created_by: string | null;
           created_at: string;
           updated_at: string;
+          projeto_id: string | null;
         };
         Insert: {
           id?: string;
@@ -670,6 +671,7 @@ export type Database = {
           created_by?: string | null;
           created_at?: string;
           updated_at?: string;
+          projeto_id?: string | null;
         };
         Update: {
           id?: string;
@@ -684,6 +686,7 @@ export type Database = {
           created_by?: string | null;
           created_at?: string;
           updated_at?: string;
+          projeto_id?: string | null;
         };
         Relationships: [
           {
@@ -698,6 +701,13 @@ export type Database = {
             columns: ["form_id"];
             isOneToOne: false;
             referencedRelation: "forms";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "links_publicos_projeto_id_fkey";
+            columns: ["projeto_id"];
+            isOneToOne: false;
+            referencedRelation: "projetos";
             referencedColumns: ["id"];
           },
           {
@@ -1610,6 +1620,12 @@ export type Database = {
       obter_formulario_publico: {
         Args: {
           p_token: string;
+        };
+        Returns: Json;
+      };
+      prefill_informacoes_gerais: {
+        Args: {
+          p_projeto_id: string;
         };
         Returns: Json;
       };
