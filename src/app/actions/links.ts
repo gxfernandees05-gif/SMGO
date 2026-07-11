@@ -4,6 +4,10 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { criarClienteServidor } from '@/lib/supabase/server';
 import { exigirAdmin } from '@/lib/auth';
+import { siteUrl } from '@/lib/env';
+import { enviarEmail } from '@/lib/email/resend';
+import { emailConviteLink } from '@/lib/email/templates';
+import { formatarData } from '@/lib/formatadores';
 import type { ResultadoAcao } from './submissoes';
 
 const criarSchema = z.object({
@@ -19,7 +23,7 @@ export type EntradaCriarLink = z.infer<typeof criarSchema>;
 
 export async function criarLinkPublico(
   entrada: EntradaCriarLink,
-): Promise<ResultadoAcao<{ token: string }>> {
+): Promise<ResultadoAcao<{ id: string; token: string }>> {
   await exigirAdmin();
 
   const parsed = criarSchema.safeParse(entrada);
@@ -38,7 +42,7 @@ export async function criarLinkPublico(
       expira_em: parsed.data.expira_em || null,
       max_usos: parsed.data.max_usos ?? null,
     })
-    .select('token')
+    .select('id, token')
     .single();
 
   if (error) return { ok: false, erro: error.message };
@@ -46,11 +50,12 @@ export async function criarLinkPublico(
   await supabase.rpc('registrar_auditoria', {
     p_acao: 'criacao',
     p_entidade: 'links_publicos',
+    p_entidade_id: data.id,
     p_descricao: 'Link público criado.',
   });
 
   revalidatePath('/admin/links');
-  return { ok: true, dados: { token: data.token } };
+  return { ok: true, dados: { id: data.id, token: data.token } };
 }
 
 /**
@@ -75,6 +80,60 @@ export async function alternarLinkPublico(id: string, ativo: boolean): Promise<R
     p_entidade: 'links_publicos',
     p_entidade_id: id,
     p_descricao: ativo ? 'Link reativado.' : 'Link revogado.',
+  });
+
+  revalidatePath('/admin/links');
+  return { ok: true, dados: undefined };
+}
+
+/**
+ * Envia o link de um formulário público por e-mail.
+ *
+ * Busca os dados do link (formulário, secretaria) e dispara o convite. Não
+ * expõe o token na resposta — só confirma o envio. No modo teste do Resend, o
+ * destinatário precisa ser o e-mail da própria conta Resend; a mensagem de erro
+ * do Resend é repassada tal como veio.
+ */
+export async function enviarLinkPorEmail(
+  linkId: string,
+  email: string,
+  nomeDestinatario?: string,
+): Promise<ResultadoAcao> {
+  await exigirAdmin();
+
+  const parsed = z.string().email('E-mail inválido.').safeParse(email.trim());
+  if (!parsed.success) return { ok: false, erro: 'E-mail inválido.' };
+
+  const supabase = await criarClienteServidor();
+
+  const { data: link } = await supabase
+    .from('links_publicos')
+    .select('token, ativo, expira_em, descricao, forms(nome), secretarias(nome, sigla)')
+    .eq('id', linkId)
+    .single();
+
+  if (!link) return { ok: false, erro: 'Link não encontrado.' };
+  if (!link.ativo) return { ok: false, erro: 'Este link está revogado. Reative-o antes de enviar.' };
+
+  const { assunto, html, texto } = emailConviteLink({
+    url: `${siteUrl}/f/${link.token}`,
+    formNome: link.forms?.nome ?? 'Formulário',
+    secretariaNome: link.secretarias
+      ? `${link.secretarias.sigla} — ${link.secretarias.nome}`
+      : '—',
+    destinatarioNome: nomeDestinatario?.trim() || undefined,
+    descricao: link.descricao,
+    expiraEm: link.expira_em ? formatarData(link.expira_em) : null,
+  });
+
+  const envio = await enviarEmail({ para: parsed.data, assunto, html, texto });
+  if (!envio.ok) return { ok: false, erro: envio.erro };
+
+  await supabase.rpc('registrar_auditoria', {
+    p_acao: 'alteracao',
+    p_entidade: 'links_publicos',
+    p_entidade_id: linkId,
+    p_descricao: `Link enviado por e-mail para ${parsed.data}.`,
   });
 
   revalidatePath('/admin/links');

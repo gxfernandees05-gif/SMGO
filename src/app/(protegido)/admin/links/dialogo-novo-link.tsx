@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, Copy, Loader2, Plus } from 'lucide-react';
+import { Check, Copy, Loader2, Mail, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -24,7 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { criarLinkPublico } from '@/app/actions/links';
+import { criarLinkPublico, enviarLinkPorEmail } from '@/app/actions/links';
 
 type Opcao = { id: string; nome: string; sigla?: string };
 
@@ -46,11 +46,13 @@ export function DialogoNovoLink({
   const [descricao, setDescricao] = useState('');
   const [expiraEm, setExpiraEm] = useState('');
   const [maxUsos, setMaxUsos] = useState('');
+  const [email, setEmail] = useState('');
 
-  const [tokenCriado, setTokenCriado] = useState<string | null>(null);
+  const [criado, setCriado] = useState<{ id: string; token: string } | null>(null);
   const [copiado, setCopiado] = useState(false);
+  const [enviandoEmail, setEnviandoEmail] = useState(false);
 
-  const url = tokenCriado ? `${baseUrl}/f/${tokenCriado}` : '';
+  const url = criado ? `${baseUrl}/f/${criado.token}` : '';
 
   const criar = () => {
     if (!formId || !secretariaId) {
@@ -72,8 +74,29 @@ export function DialogoNovoLink({
         return;
       }
 
-      setTokenCriado(r.dados.token);
+      setCriado(r.dados);
       router.refresh();
+
+      // Se um e-mail foi informado, já dispara o convite.
+      if (email.trim()) {
+        const envio = await enviarLinkPorEmail(r.dados.id, email.trim());
+        if (envio.ok) toast.success(`Link enviado para ${email.trim()}.`);
+        else toast.error(`Link criado, mas o e-mail falhou: ${envio.erro}`);
+      }
+    });
+  };
+
+  const enviarEmail = () => {
+    if (!criado) return;
+    if (!email.trim()) {
+      toast.error('Informe o e-mail do destinatário.');
+      return;
+    }
+    setEnviandoEmail(true);
+    void enviarLinkPorEmail(criado.id, email.trim()).then((r) => {
+      setEnviandoEmail(false);
+      if (r.ok) toast.success(`Link enviado para ${email.trim()}.`);
+      else toast.error(r.erro);
     });
   };
 
@@ -88,12 +111,13 @@ export function DialogoNovoLink({
     setAberto(false);
     // Só limpa depois da animação de saída, para não piscar o formulário.
     setTimeout(() => {
-      setTokenCriado(null);
+      setCriado(null);
       setFormId('');
       setSecretariaId('');
       setDescricao('');
       setExpiraEm('');
       setMaxUsos('');
+      setEmail('');
     }, 200);
   };
 
@@ -105,7 +129,7 @@ export function DialogoNovoLink({
       </DialogTrigger>
 
       <DialogContent>
-        {tokenCriado ? (
+        {criado ? (
           <>
             <DialogHeader>
               <DialogTitle>Link criado</DialogTitle>
@@ -120,6 +144,22 @@ export function DialogoNovoLink({
               <Button variant="outline" size="icon" onClick={copiar} aria-label="Copiar link">
                 {copiado ? <Check className="size-4 text-emerald-500" /> : <Copy className="size-4" />}
               </Button>
+            </div>
+
+            <div className="space-y-2 border-t pt-3">
+              <Label htmlFor="email-envio">Enviar por e-mail (opcional)</Label>
+              <div className="flex gap-2">
+                <Input
+                  id="email-envio"
+                  type="email"
+                  placeholder="responsavel@secretaria.gov.br"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+                <Button variant="outline" onClick={enviarEmail} disabled={enviandoEmail || !email.trim()}>
+                  {enviandoEmail ? <Loader2 className="size-4 animate-spin" /> : <Mail className="size-4" />}
+                </Button>
+              </div>
             </div>
 
             <DialogFooter>
@@ -183,6 +223,17 @@ export function DialogoNovoLink({
                   onChange={(e) => setDescricao(e.target.value)}
                   placeholder="Ex.: Levantamento 2026 — Obras de drenagem"
                   maxLength={200}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="email-criar">E-mail do responsável (opcional)</Label>
+                <Input
+                  id="email-criar"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Se preenchido, o link é enviado por e-mail ao criar"
                 />
               </div>
 

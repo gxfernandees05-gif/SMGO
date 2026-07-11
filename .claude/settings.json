@@ -92,7 +92,15 @@
       "Bash(git commit *)",
       "Bash(cp \"C:/Users/gxfer/AppData/Local/Temp/claude/c--Users-gxfer-SMGO/373f0e9d-295f-4e47-b97c-ed79430da50c/scratchpad/status.mjs\" .status.mjs)",
       "Bash(node .status.mjs)",
-      "Bash(rm -f .status.mjs)"
+      "Bash(rm -f .status.mjs)",
+      "Bash(node -e \"let s='';process.stdin.on\\('data',d=>s+=d\\).on\\('end',\\(\\)=>{for\\(const d of JSON.parse\\(s\\).deployments\\){console.log\\('  '+\\(d.readyState||d.state\\).padEnd\\(10\\)+' target='+\\(d.target||'-'\\)+'  '+d.url+'  \\('+Math.round\\(\\(Date.now\\(\\)-d.created\\)/1000\\)+'s\\)'\\)}}\\)\")",
+      "Bash(curl -s -I -m 30 \"https://smgo-ten.vercel.app/login\")",
+      "Bash(curl -s -o /dev/null -w '%{http_code}' -m 30 -L __TRACKED_VAR__/login)",
+      "Bash(curl -s -m 30 -L __TRACKED_VAR__/login)",
+      "Bash(node -e \"let s='';process.stdin.on\\('data',d=>s+=d\\).on\\('end',\\(\\)=>{const j=JSON.parse\\(s\\);console.log\\('  framework:',JSON.stringify\\(j.framework\\)\\);console.log\\('  buildCommand:',JSON.stringify\\(j.buildCommand\\)\\);console.log\\('  outputDirectory:',JSON.stringify\\(j.outputDirectory\\)\\);console.log\\('  rootDirectory:',JSON.stringify\\(j.rootDirectory\\)\\);console.log\\('  installCommand:',JSON.stringify\\(j.installCommand\\)\\);console.log\\('  devCommand:',JSON.stringify\\(j.devCommand\\)\\);}\\)\")",
+      "Bash(node -e \"console.log\\('resend =>', require\\('./package.json'\\).dependencies.resend\\)\")",
+      "Bash(node --check scripts/deploy/set-vercel-env.mjs)",
+      "Bash(git commit -q -m 'E-mail: envio do link publico por Resend \\(convite ao criar + acao na tabela\\) *)"
     ]
   }
 }

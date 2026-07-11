@@ -2,13 +2,23 @@
 
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { Ban, Check, Copy, Loader2, RotateCcw } from 'lucide-react';
+import { Ban, Check, Copy, Loader2, Mail, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { alternarLinkPublico } from '@/app/actions/links';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { alternarLinkPublico, enviarLinkPorEmail } from '@/app/actions/links';
 import { formatarData } from '@/lib/formatadores';
 
 export type LinkLinha = {
@@ -39,6 +49,29 @@ export function TabelaLinks({ links, baseUrl }: { links: LinkLinha[]; baseUrl: s
   const router = useRouter();
   const [pendente, iniciar] = useTransition();
   const [copiado, setCopiado] = useState<string | null>(null);
+
+  const [envio, setEnvio] = useState<{ id: string; formNome: string } | null>(null);
+  const [emailDestino, setEmailDestino] = useState('');
+  const [enviando, setEnviando] = useState(false);
+
+  const enviarPorEmail = () => {
+    if (!envio) return;
+    if (!emailDestino.trim()) {
+      toast.error('Informe o e-mail.');
+      return;
+    }
+    setEnviando(true);
+    void enviarLinkPorEmail(envio.id, emailDestino.trim()).then((r) => {
+      setEnviando(false);
+      if (r.ok) {
+        toast.success(`Link enviado para ${emailDestino.trim()}.`);
+        setEnvio(null);
+        setEmailDestino('');
+      } else {
+        toast.error(r.erro);
+      }
+    });
+  };
 
   const copiar = async (token: string) => {
     await navigator.clipboard.writeText(`${baseUrl}/f/${token}`);
@@ -133,6 +166,19 @@ export function TabelaLinks({ links, baseUrl }: { links: LinkLinha[]; baseUrl: s
                     <Button
                       variant="ghost"
                       size="icon"
+                      onClick={() => {
+                        setEnvio({ id: l.id, formNome: l.form_nome });
+                        setEmailDestino('');
+                      }}
+                      aria-label="Enviar por e-mail"
+                      disabled={!l.ativo}
+                    >
+                      <Mail className="size-4" />
+                    </Button>
+
+                    <Button
+                      variant="ghost"
+                      size="icon"
                       onClick={() => alternar(l.id, !l.ativo)}
                       disabled={pendente}
                       aria-label={l.ativo ? 'Revogar link' : 'Reativar link'}
@@ -152,6 +198,40 @@ export function TabelaLinks({ links, baseUrl }: { links: LinkLinha[]; baseUrl: s
           })}
         </TableBody>
       </Table>
+
+      <Dialog open={envio !== null} onOpenChange={(v) => !v && setEnvio(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Enviar link por e-mail</DialogTitle>
+            <DialogDescription>
+              O responsável recebe um convite com o link de <strong>{envio?.formNome}</strong>. No
+              modo de teste do Resend, só é possível enviar para o e-mail da sua própria conta.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2">
+            <Label htmlFor="email-envio-linha">E-mail do destinatário</Label>
+            <Input
+              id="email-envio-linha"
+              type="email"
+              value={emailDestino}
+              onChange={(e) => setEmailDestino(e.target.value)}
+              placeholder="responsavel@secretaria.gov.br"
+              onKeyDown={(e) => e.key === 'Enter' && enviarPorEmail()}
+            />
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEnvio(null)} disabled={enviando}>
+              Cancelar
+            </Button>
+            <Button onClick={enviarPorEmail} disabled={enviando || !emailDestino.trim()}>
+              {enviando ? <Loader2 className="mr-1.5 size-4 animate-spin" /> : <Mail className="mr-1.5 size-4" />}
+              Enviar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

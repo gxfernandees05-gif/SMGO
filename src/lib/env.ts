@@ -58,6 +58,13 @@ const esquemaServidor = z.object({
       (v) => !v.startsWith('sb_publishable_'),
       'SUPABASE_SERVICE_ROLE_KEY recebeu a chave PUBLISHABLE. Use a secret key (Project Settings → API Keys → Reveal).',
     ),
+
+  // Envio de e-mail é OPCIONAL: sem a chave, o app funciona normalmente e as
+  // ações de e-mail retornam um erro claro ("configure RESEND_API_KEY").
+  RESEND_API_KEY: z.string().optional(),
+  // Remetente. No modo teste do Resend, use 'onboarding@resend.dev'. Com um
+  // domínio verificado, troque para o endereço oficial.
+  RESEND_FROM: z.string().optional(),
 });
 
 function ler<T extends z.ZodTypeAny>(esquema: T, valores: unknown, contexto: string): z.infer<T> {
@@ -87,7 +94,15 @@ export function envServidor() {
   if (typeof window !== 'undefined') {
     throw new Error('envServidor() foi chamado no navegador. A service_role key nunca deve ir para o cliente.');
   }
-  return ler(esquemaServidor, { SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY }, 'servidor');
+  return ler(
+    esquemaServidor,
+    {
+      SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+      RESEND_API_KEY: process.env.RESEND_API_KEY,
+      RESEND_FROM: process.env.RESEND_FROM,
+    },
+    'servidor',
+  );
 }
 
 export const siteUrl =

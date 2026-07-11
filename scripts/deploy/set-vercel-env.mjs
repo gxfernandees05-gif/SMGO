@@ -13,11 +13,14 @@
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 
-const ALVOS = [
+// Obrigatórias: sem elas o build falha.
+const OBRIGATORIAS = [
   'NEXT_PUBLIC_SUPABASE_URL',
   'NEXT_PUBLIC_SUPABASE_ANON_KEY',
   'SUPABASE_SERVICE_ROLE_KEY',
 ];
+// Opcionais: só são enviadas se existirem no .env.local (ex.: e-mail via Resend).
+const OPCIONAIS = ['RESEND_API_KEY', 'RESEND_FROM', 'NEXT_PUBLIC_SITE_URL'];
 const AMBIENTES = ['production', 'preview', 'development'];
 
 function lerEnv() {
@@ -57,11 +60,22 @@ async function main() {
     process.exit(1);
   }
 
-  for (const nome of ALVOS) {
+  // Obrigatórias faltando = aborta. Opcionais ausentes = apenas pula.
+  const alvos = [
+    ...OBRIGATORIAS.map((n) => ({ nome: n, obrigatoria: true })),
+    ...OPCIONAIS.map((n) => ({ nome: n, obrigatoria: false })),
+  ];
+
+  for (const { nome, obrigatoria } of alvos) {
     const valor = env[nome];
+
     if (!valor || /placeholder/i.test(valor)) {
-      console.error(`\n${nome} ausente ou placeholder no .env.local. Abortando.`);
-      process.exit(1);
+      if (obrigatoria) {
+        console.error(`\n${nome} ausente ou placeholder no .env.local. Abortando.`);
+        process.exit(1);
+      }
+      console.log(`  --    ${nome} (não definida no .env.local; pulando)`);
+      continue;
     }
 
     for (const amb of AMBIENTES) {
