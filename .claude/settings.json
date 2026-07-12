@@ -107,7 +107,18 @@
       "Bash(powershell -Command \"Get-Process postgres -ErrorAction SilentlyContinue | Stop-Process -Force\")",
       "Bash(node scripts/dev/test-links-projeto.mjs)",
       "Bash(node -e \"console.log\\('db:test:projeto no package.json?', !!require\\('./package.json'\\).scripts['db:test:projeto']\\)\")",
-      "Bash(git commit -q -m 'Links por projeto: progressao de fase com prefill das Informacoes Gerais *)"
+      "Bash(git commit -q -m 'Links por projeto: progressao de fase com prefill das Informacoes Gerais *)",
+      "Bash(node -e \"try{require\\('pg'\\);console.log\\('pg: OK'\\)}catch\\(e\\){console.log\\('pg: AUSENTE'\\)}\")",
+      "Bash(sed 's|.*/||')",
+      "Bash(node -e \"const p=require\\('./package.json'\\);console.log\\('pg em deps?', p.dependencies?.pg||p.devDependencies?.pg||'AUSENTE \\(vou adicionar\\)'\\)\")",
+      "Bash(node --check scripts/deploy/aplicar-banco-remoto.mjs)",
+      "Bash(vercel whoami *)",
+      "Bash(node -e \"console.log\\(require\\('./.vercel/project.json'\\).projectName\\)\")",
+      "Bash(echo \".vercel: vinculado \\($\\(node -e \"console.log\\(require\\('./.vercel/project.json'\\).projectName\\)\"\\)\\)\")",
+      "Bash(timeout 100 vercel --prod --yes)",
+      "Bash(vercel inspect *)",
+      "Bash(vercel ls *)",
+      "Bash(git commit -q -m 'E-mail: template profissional e contextual \\(novo / atualizar / avancar fase\\) *)"
     ],
     "additionalDirectories": [
       "c:\\Users\\gxfer\\SMGO\\src\\lib"

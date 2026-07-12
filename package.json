@@ -19,7 +19,8 @@
     "env:check": "node scripts/dev/checar-env.mjs",
     "db:test:publico": "node scripts/dev/test-links-publicos.mjs",
     "dev:webpack": "next dev",
-    "db:test:projeto": "node scripts/dev/test-links-projeto.mjs"
+    "db:test:projeto": "node scripts/dev/test-links-projeto.mjs",
+    "db:push": "node scripts/deploy/aplicar-banco-remoto.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",

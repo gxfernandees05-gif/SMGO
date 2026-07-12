@@ -91,6 +91,12 @@ export async function alternarLinkPublico(id: string, ativo: boolean): Promise<R
 const ORDEM_FASES = ['planejamento', 'licitacao', 'execucao'] as const;
 type FaseComForm = (typeof ORDEM_FASES)[number];
 
+const ROTULO_FASE: Record<string, string> = {
+  planejamento: 'Planejamento',
+  licitacao: 'Licitação',
+  execucao: 'Execução',
+};
+
 /**
  * Gera um link público AMARRADO a um projeto.
  *
@@ -184,19 +190,35 @@ export async function enviarLinkPorEmail(
 
   const { data: link } = await supabase
     .from('links_publicos')
-    .select('token, ativo, expira_em, descricao, forms(nome), secretarias(nome, sigla)')
+    .select(
+      'token, ativo, expira_em, descricao, projeto_id, forms(nome, fase_alvo), secretarias(nome, sigla), projetos(codigo, nome, fase)',
+    )
     .eq('id', linkId)
     .single();
 
   if (!link) return { ok: false, erro: 'Link não encontrado.' };
   if (!link.ativo) return { ok: false, erro: 'Este link está revogado. Reative-o antes de enviar.' };
 
+  // Deriva o contexto do e-mail a partir dos dados do link:
+  //   sem projeto            -> novo cadastro
+  //   fase do form == atual  -> atualização da fase corrente
+  //   caso contrário         -> avanço de fase
+  const faseAlvo = link.forms?.fase_alvo ?? null;
+  const tipo: 'novo' | 'atualizar' | 'avancar' = !link.projeto_id
+    ? 'novo'
+    : faseAlvo && link.projetos?.fase === faseAlvo
+      ? 'atualizar'
+      : 'avancar';
+
   const { assunto, html, texto } = emailConviteLink({
     url: `${siteUrl}/f/${link.token}`,
+    tipo,
     formNome: link.forms?.nome ?? 'Formulário',
+    faseRotulo: faseAlvo ? ROTULO_FASE[faseAlvo] ?? faseAlvo : null,
     secretariaNome: link.secretarias
       ? `${link.secretarias.sigla} — ${link.secretarias.nome}`
       : '—',
+    projeto: link.projetos ? { codigo: link.projetos.codigo, nome: link.projetos.nome } : null,
     destinatarioNome: nomeDestinatario?.trim() || undefined,
     descricao: link.descricao,
     expiraEm: link.expira_em ? formatarData(link.expira_em) : null,
