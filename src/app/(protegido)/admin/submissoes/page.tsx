@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { Globe, Inbox, Lock } from 'lucide-react';
+import { Eye, Globe, Inbox, Lock } from 'lucide-react';
 
 import { CabecalhoPagina } from '@/components/comum/cabecalho-pagina';
 import { EstadoVazio } from '@/components/comum/estado-vazio';
@@ -173,9 +173,15 @@ export default async function PaginaAdminSubmissoes({ searchParams }: { searchPa
                 </TableCell>
 
                 <TableCell>
-                  {(s.status === 'em_analise' || s.status === 'enviado') && s.id && (
-                    <AcoesModeracao submissionId={s.id} protocolo={s.protocolo ?? ''} />
-                  )}
+                  <div className="flex items-center justify-end gap-1">
+                    <Button variant="outline" size="sm" render={<Link href={`/admin/submissoes/${s.id}`} />}>
+                      <Eye className="mr-1 size-3.5" />
+                      Visualizar
+                    </Button>
+                    {(s.status === 'em_analise' || s.status === 'enviado') && s.id && (
+                      <AcoesModeracao submissionId={s.id} protocolo={s.protocolo ?? ''} />
+                    )}
+                  </div>
                 </TableCell>
               </TableRow>
             ))}

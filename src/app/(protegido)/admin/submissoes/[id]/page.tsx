@@ -5,6 +5,7 @@ import { ArrowLeft, Download, FileText, FolderKanban } from 'lucide-react';
 import { CabecalhoPagina } from '@/components/comum/cabecalho-pagina';
 import { EtiquetaSubmissao } from '@/components/comum/etiquetas';
 import { RespostasFormulario } from '@/components/projetos/respostas-formulario';
+import { AcoesModeracao } from '../acoes-moderacao';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -58,12 +59,23 @@ export default async function PaginaAdminSubmissao({ params }: Props) {
         titulo={sub.forms?.nome ?? 'Submissão'}
         descricao={`Protocolo ${sub.protocolo}`}
         acoes={
-          <Button render={<a href={`/api/exportar/submissao?id=${sub.id}`} />}>
+          <Button variant="outline" render={<a href={`/api/exportar/submissao?id=${sub.id}`} />}>
             <Download className="mr-1.5 size-4" />
             Baixar PDF
           </Button>
         }
       />
+
+      {/* Moderação: aprovar ou devolver após revisar. */}
+      {(sub.status === 'em_analise' || sub.status === 'enviado') && (
+        <div className="bg-muted/40 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+          <p className="text-sm">
+            Revise o formulário abaixo e decida:{' '}
+            <span className="text-muted-foreground">aprovar incorpora ao painel; devolver registra o motivo.</span>
+          </p>
+          <AcoesModeracao submissionId={sub.id} protocolo={sub.protocolo} />
+        </div>
+      )}
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <EtiquetaSubmissao valor={sub.status} />
