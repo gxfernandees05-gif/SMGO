@@ -11,8 +11,6 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
   AlertDialog,
@@ -59,8 +57,6 @@ export function FormularioPublico({ token, dados }: { token: string; dados: Dado
   const [enviando, iniciarEnvio] = useTransition();
   const [salvoEm, setSalvoEm] = useState<Date | null>(null);
 
-  const [nome, setNome] = useState('');
-  const [email, setEmail] = useState('');
 
   const schema = dados.schema;
   const campos = useMemo(() => todosOsCampos(schema), [schema]);
@@ -126,8 +122,6 @@ export function FormularioPublico({ token, dados }: { token: string; dados: Dado
   const progresso = obrigatorios.length ? Math.round((preenchidos.length / obrigatorios.length) * 100) : 0;
 
   const abrirConfirmacao = () => {
-    if (!nome.trim()) return toast.error('Informe seu nome.');
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return toast.error('Informe um e-mail válido.');
     setConfirmando(true);
   };
 
@@ -136,8 +130,6 @@ export function FormularioPublico({ token, dados }: { token: string; dados: Dado
       const r = await enviarFormularioPublico({
         token,
         dados: getValues(),
-        nome: nome.trim(),
-        email: email.trim(),
       });
 
       if (!r.ok) {
@@ -206,35 +198,6 @@ export function FormularioPublico({ token, dados }: { token: string; dados: Dado
           <Progress value={progresso} className="h-1.5" />
         </div>
       </header>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Quem está preenchendo</CardTitle>
-          <CardDescription>
-            Usado para contato caso a Secretaria de Grandes Obras precise confirmar alguma informação.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-2">
-            <Label htmlFor="_nome">
-              Seu nome <span className="text-destructive">*</span>
-            </Label>
-            <Input id="_nome" value={nome} onChange={(e) => setNome(e.target.value)} maxLength={120} />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="_email">
-              Seu e-mail <span className="text-destructive">*</span>
-            </Label>
-            <Input
-              id="_email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="nome@marica.rj.gov.br"
-            />
-          </div>
-        </CardContent>
-      </Card>
 
       {secoes.map((secao, i) => {
         const camposVisiveis = [...secao.campos]

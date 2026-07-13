@@ -63,8 +63,6 @@ export async function carregarFormularioPublico(
 export async function enviarFormularioPublico(entrada: {
   token: string;
   dados: ValoresFormulario;
-  nome: string;
-  email: string;
 }): Promise<ResultadoAcao<{ protocolo: string }>> {
   if (!TOKEN.test(entrada.token)) return { ok: false, erro: 'Link inválido.' };
 
@@ -117,8 +115,10 @@ export async function enviarFormularioPublico(entrada: {
   const { data, error } = await supabase.rpc('enviar_submissao_publica', {
     p_token: entrada.token,
     p_dados: dados as never,
-    p_nome: entrada.nome,
-    p_email: entrada.email,
+    // Identificação de quem preenche não é mais coletada no formulário público;
+    // a RPC aceita vazio e grava null.
+    p_nome: '',
+    p_email: '',
     p_bairro_id: bairroId ?? undefined,
     p_empresa_id: empresaId ?? undefined,
   });

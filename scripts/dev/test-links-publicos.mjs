@@ -238,8 +238,15 @@ async function main() {
   console.log('\n=== 7. Validação de entrada no envio ===');
   await esperaErro(c, 'e-mail inválido é rejeitado',
     `select public.enviar_submissao_publica($1,$2::jsonb,'X','nao-eh-email',null,null)`, [token, dados], 'E-mail inválido');
-  await esperaErro(c, 'nome vazio é rejeitado',
-    `select public.enviar_submissao_publica($1,$2::jsonb,'  ','x@y.com',null,null)`, [token, dados], 'Informe o nome');
+  // Nome/e-mail agora são OPCIONAIS: envio sem identificação é aceito.
+  try {
+    const r = (await c.query(
+      `select public.enviar_submissao_publica($1,$2::jsonb,'','',null,null) as r`, [token, dados])).rows[0].r;
+    check('nome/e-mail vazios são aceitos (opcional)', !!r.protocolo, JSON.stringify(r));
+  } catch (e) {
+    check('nome/e-mail vazios são aceitos (opcional)', false, e.message);
+  }
+  await c.query('rollback').catch(() => {});
   await esperaErro(c, 'dados vazios são rejeitados',
     `select public.enviar_submissao_publica($1,'{}'::jsonb,'X','x@y.com',null,null)`, [token], 'Nenhuma resposta');
 

@@ -138,7 +138,8 @@
       "Bash(timeout 30 vercel logs smgo-befsmb3o9-gxfernandees05-9403s-projects.vercel.app --json)",
       "Bash(vercel logs *)",
       "Bash(git commit -q -m 'Botao Formularios: usa Dialog \\(padrao estavel\\) no lugar do DropdownMenu que estourava *)",
-      "Bash(git commit -q -m 'Submissoes: botao Visualizar na fila + moderacao \\(aprovar/devolver\\) na tela do formulario *)"
+      "Bash(git commit -q -m 'Submissoes: botao Visualizar na fila + moderacao \\(aprovar/devolver\\) na tela do formulario *)",
+      "Bash(git commit -q -m 'Formulario publico: remove '\\\\''Quem esta preenchendo'\\\\'' \\(nome/email agora opcionais\\) *)"
     ],
     "additionalDirectories": [
       "c:\\Users\\gxfer\\SMGO\\src\\lib"
