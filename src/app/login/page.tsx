@@ -82,16 +82,16 @@ export default function PaginaLogin() {
         fill
         priority
         sizes="100vw"
-        className="pointer-events-none -z-10 select-none object-cover object-center opacity-70"
+        className="pointer-events-none -z-10 select-none object-cover object-center opacity-50"
       />
 
       <div className="relative z-10 w-full max-w-sm">
         <div className="mb-8 flex justify-center">
           <Image
-            src="/logo-smgo.jpg"
+            src="/logo-smgo-cor.png"
             alt="SMGO — Secretaria de Grandes Obras, Prefeitura de Maricá"
-            width={612}
-            height={408}
+            width={450}
+            height={228}
             priority
             className="h-auto w-full max-w-[260px]"
           />
