@@ -5,7 +5,6 @@ import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import { NAVEGACAO_ADMIN, NAVEGACAO_USUARIO, rotaAtiva } from './navegacao';
-import { SkylineMarica } from './skyline-marica';
 import type { Perfil } from '@/lib/auth';
 
 export function BarraLateral({ perfil, aoNavegar }: { perfil: Perfil; aoNavegar?: () => void }) {
@@ -17,6 +16,16 @@ export function BarraLateral({ perfil, aoNavegar }: { perfil: Perfil; aoNavegar?
       className="bg-primary text-primary-foreground relative flex h-full flex-col gap-6 overflow-y-auto p-4"
       aria-label="Navegação principal"
     >
+      {/* Marca d'água: marcos de Maricá em vermelho mais escuro, tom-sobre-tom,
+          preenchendo a barra de cima a baixo (arte de referência girada). */}
+      <Image
+        src="/skyline-marica-v.png"
+        alt=""
+        aria-hidden
+        fill
+        sizes="240px"
+        className="pointer-events-none select-none object-contain object-center opacity-90"
+      />
       <Link
         href={perfil.role === 'admin' ? '/admin' : '/formularios'}
         className="relative block px-1 pt-1 transition-opacity hover:opacity-90"
@@ -64,11 +73,6 @@ export function BarraLateral({ perfil, aoNavegar }: { perfil: Perfil; aoNavegar?
             </ul>
           </div>
         ))}
-      </div>
-
-      {/* Rodapé decorativo: marcos de Maricá em vermelho mais escuro */}
-      <div className="pointer-events-none relative -mx-4 -mb-4 mt-auto pt-6 text-[#8a0512]">
-        <SkylineMarica className="block w-full" />
       </div>
     </nav>
   );
