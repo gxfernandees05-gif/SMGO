@@ -73,8 +73,19 @@ function Formulario() {
 
 export default function PaginaLogin() {
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-12">
-      <div className="w-full max-w-sm">
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-12">
+      {/* Marcos de Maricá em cinza, cobrindo o fundo todo */}
+      <Image
+        src="/fundo-login.png"
+        alt=""
+        aria-hidden
+        fill
+        priority
+        sizes="100vw"
+        className="pointer-events-none -z-10 select-none object-cover object-center opacity-70"
+      />
+
+      <div className="relative z-10 w-full max-w-sm">
         <div className="mb-8 flex justify-center">
           <Image
             src="/logo-smgo.jpg"
