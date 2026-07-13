@@ -16,18 +16,6 @@ export function BarraLateral({ perfil, aoNavegar }: { perfil: Perfil; aoNavegar?
       className="bg-primary text-primary-foreground relative flex h-full flex-col gap-6 overflow-y-auto p-4"
       aria-label="Navegação principal"
     >
-      {/* Textura radial sutil (raios), como no sistema institucional. */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 opacity-[0.06]"
-        style={{
-          background:
-            'repeating-conic-gradient(from 0deg at 22% 8%, #fff 0deg 3deg, transparent 3deg 8deg)',
-          maskImage: 'radial-gradient(120% 60% at 22% 8%, #000 0%, transparent 70%)',
-          WebkitMaskImage: 'radial-gradient(120% 60% at 22% 8%, #000 0%, transparent 70%)',
-        }}
-      />
-
       <Link
         href={perfil.role === 'admin' ? '/admin' : '/formularios'}
         className="relative flex items-center gap-2.5 px-1"
