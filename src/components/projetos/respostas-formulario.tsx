@@ -104,7 +104,7 @@ export function RespostasFormulario({
   const secoes = [...schema.secoes].sort((a, b) => a.ordem - b.ordem);
 
   return (
-    <div className="divide-border divide-y">
+    <div className="space-y-7">
       {secoes.map((secao) => {
         const campos = [...secao.campos]
           .sort((a, b) => a.ordem - b.ordem)
@@ -113,13 +113,13 @@ export function RespostasFormulario({
         if (campos.length === 0) return null;
 
         return (
-          <section key={secao.id} className="py-5 first:pt-0 last:pb-0">
-            <h3 className="text-muted-foreground mb-4 flex items-center gap-2 text-xs font-semibold tracking-wide uppercase">
-              <span className="bg-primary inline-block h-3.5 w-[3px] rounded-full" />
+          <section key={secao.id}>
+            <h3 className="mb-4 flex items-center gap-2 text-sm font-semibold">
+              <span className="bg-primary inline-block h-4 w-[3px] rounded-full" />
               {secao.titulo}
             </h3>
 
-            <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2">
+            <dl className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2">
               {campos.map((campo) => {
                 const valor = valorLegivel(campo, dados, mapas);
                 const largo = campo.tipo === 'texto_longo';
@@ -131,7 +131,7 @@ export function RespostasFormulario({
                       <dt className="text-muted-foreground/80 mb-1.5 text-[11px] font-medium tracking-wide uppercase">
                         {campo.label}
                       </dt>
-                      <dd className="bg-muted/40 border-border/60 rounded-lg border p-3 text-sm leading-relaxed whitespace-pre-wrap">
+                      <dd className="bg-muted/40 rounded-lg p-3 text-sm leading-relaxed whitespace-pre-wrap">
                         {valor}
                       </dd>
                     </div>
@@ -139,10 +139,7 @@ export function RespostasFormulario({
                 }
 
                 return (
-                  <div
-                    key={campo.id}
-                    className="border-border/40 flex flex-col gap-0.5 border-b pb-3 last:border-b-0 sm:[&:nth-last-child(-n+2)]:border-b-0"
-                  >
+                  <div key={campo.id} className="flex flex-col gap-0.5">
                     <dt className="text-muted-foreground/80 text-[11px] font-medium tracking-wide uppercase">
                       {campo.label}
                     </dt>
