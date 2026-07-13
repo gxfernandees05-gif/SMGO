@@ -16,16 +16,17 @@ export function BarraLateral({ perfil, aoNavegar }: { perfil: Perfil; aoNavegar?
       className="bg-primary text-primary-foreground relative flex h-full flex-col gap-6 overflow-y-auto p-4"
       aria-label="Navegação principal"
     >
-      {/* Marca d'água: marcos de Maricá em vermelho mais escuro, tom-sobre-tom,
-          preenchendo a barra de cima a baixo (arte de referência girada). */}
-      <Image
-        src="/skyline-marica-v.png"
-        alt=""
-        aria-hidden
-        fill
-        sizes="240px"
-        className="pointer-events-none select-none object-contain object-center opacity-50"
-      />
+      {/* Marca d'água: marcos de Maricá em vermelho mais escuro, tom-sobre-tom.
+          O wrapper recorta o excedente da imagem ampliada. */}
+      <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+        <Image
+          src="/skyline-marica-v.png"
+          alt=""
+          fill
+          sizes="240px"
+          className="scale-[1.35] select-none object-contain object-center opacity-50"
+        />
+      </div>
       <Link
         href={perfil.role === 'admin' ? '/admin' : '/formularios'}
         className="relative block px-1 pt-1 transition-opacity hover:opacity-90"
@@ -37,7 +38,7 @@ export function BarraLateral({ perfil, aoNavegar }: { perfil: Perfil; aoNavegar?
           width={450}
           height={228}
           priority
-          className="h-auto w-4/5 max-w-44"
+          className="mx-auto h-auto w-4/5 max-w-44"
         />
       </Link>
 

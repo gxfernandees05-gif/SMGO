@@ -169,7 +169,8 @@
       "Bash(git commit -q -m 'Sidebar: arte real dos marcos de Marica \\(referencia\\) como marca dagua vertical *)",
       "Bash(git commit -q -m 'Sidebar: marca dagua dos marcos em cover \\(preenche borda a borda\\) *)",
       "Bash(git commit -q -m 'Sidebar: marca dagua object-top \\(Cine Henfil\\), opacidade menor, logo menor *)",
-      "Bash(git commit -q -m 'Sidebar: marca dagua completa \\(object-contain\\) e opacidade 50% *)"
+      "Bash(git commit -q -m 'Sidebar: marca dagua completa \\(object-contain\\) e opacidade 50% *)",
+      "Bash(git commit -q -m 'Sidebar: amplia marca dagua do fundo \\(scale 1.35\\) e centraliza a logo *)"
     ],
     "additionalDirectories": [
       "c:\\Users\\gxfer\\SMGO\\src\\lib"
