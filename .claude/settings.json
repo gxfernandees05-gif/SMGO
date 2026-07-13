@@ -134,7 +134,10 @@
       "Bash(rm -f \"src/app/\\(protegido\\)/admin/projetos/[id]/gerar-link-projeto.tsx\")",
       "Bash(git commit -q -m 'Projeto: '\\\\''Gerar link'\\\\'' vira '\\\\''Formularios'\\\\'' \\(preenchimento no sistema\\) *)",
       "Bash(timeout 25 vercel logs smgo-e60iiyi26-gxfernandees05-9403s-projects.vercel.app)",
-      "Bash(git commit -q -m 'Corrige erro no botao Formularios: dropdown precisa ser client component *)"
+      "Bash(git commit -q -m 'Corrige erro no botao Formularios: dropdown precisa ser client component *)",
+      "Bash(timeout 30 vercel logs smgo-befsmb3o9-gxfernandees05-9403s-projects.vercel.app --json)",
+      "Bash(vercel logs *)",
+      "Bash(git commit -q -m 'Botao Formularios: usa Dialog \\(padrao estavel\\) no lugar do DropdownMenu que estourava *)"
     ],
     "additionalDirectories": [
       "c:\\Users\\gxfer\\SMGO\\src\\lib"
