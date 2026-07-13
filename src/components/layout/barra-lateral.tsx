@@ -24,7 +24,7 @@ export function BarraLateral({ perfil, aoNavegar }: { perfil: Perfil; aoNavegar?
           alt=""
           fill
           sizes="240px"
-          className="scale-[1.35] select-none object-contain object-center opacity-50"
+          className="select-none object-cover object-center opacity-50"
         />
       </div>
       <Link
