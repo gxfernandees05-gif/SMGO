@@ -40,6 +40,10 @@ type Props = {
   protocolo?: string;
   dadosIniciais?: ValoresFormulario;
   somenteLeitura?: boolean;
+  /** Vincula a submissão a um projeto existente (atualização/avanço de fase). */
+  projetoId?: string | null;
+  /** Para onde ir após o envio. Padrão: a submissão do usuário. */
+  redirecionarPara?: string;
 };
 
 function IndicadorAutosave({ estado, salvoEm }: { estado: string; salvoEm: Date | null }) {
@@ -81,6 +85,8 @@ export function FormularioDinamico({
   protocolo,
   dadosIniciais,
   somenteLeitura = false,
+  projetoId,
+  redirecionarPara,
 }: Props) {
   const router = useRouter();
   const [submissionId, setSubmissionId] = useState(submissionIdInicial);
@@ -115,6 +121,7 @@ export function FormularioDinamico({
         formVersionId,
         submissionId,
         dados: v,
+        projetoId,
       });
 
       if (!r.ok) throw new Error(r.erro);
@@ -159,7 +166,7 @@ export function FormularioDinamico({
     iniciarEnvio(async () => {
       // Garante que o último keystroke chegou ao banco antes do envio: o
       // servidor valida o que ESTÁ gravado, não o que está na tela.
-      const salvo = await salvarRascunho({ formId, formVersionId, submissionId, dados: getValues() });
+      const salvo = await salvarRascunho({ formId, formVersionId, submissionId, dados: getValues(), projetoId });
       if (!salvo.ok) {
         toast.error(salvo.erro);
         return;
@@ -179,7 +186,7 @@ export function FormularioDinamico({
       }
 
       toast.success(`Formulário enviado. Protocolo ${r.dados.protocolo}.`);
-      router.push(`/minhas-submissoes/${submissionId}`);
+      router.push(redirecionarPara ?? `/minhas-submissoes/${submissionId}`);
       router.refresh();
     });
   };

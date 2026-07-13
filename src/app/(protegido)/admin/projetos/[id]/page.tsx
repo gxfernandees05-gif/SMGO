@@ -40,9 +40,8 @@ import {
 } from '@/lib/formatadores';
 import { Comentarios } from '@/components/projetos/comentarios';
 import { RespostasFormulario } from '@/components/projetos/respostas-formulario';
-import { siteUrl } from '@/lib/env';
 import type { SchemaFormulario, ValoresFormulario } from '@/lib/formularios/tipos';
-import { GerarLinkProjeto } from './gerar-link-projeto';
+import { FormulariosProjeto } from './formularios-projeto';
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -142,7 +141,7 @@ export default async function PaginaDetalheProjeto({ params }: Props) {
         descricao={projeto.objetivo ?? undefined}
         acoes={
           <div className="flex items-center gap-2">
-            <GerarLinkProjeto projetoId={projeto.id} fase={projeto.fase} baseUrl={siteUrl} />
+            <FormulariosProjeto projetoId={projeto.id} fase={projeto.fase} />
             <Badge variant="outline" className="font-mono">
               {projeto.codigo}
             </Badge>
