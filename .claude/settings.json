@@ -176,7 +176,8 @@
       "Bash(git commit -q -m 'Login: usa a logo institucional original no cabecalho *)",
       "Bash(git commit -q -m 'Login: fundo com os marcos de Marica em cinza \\(cover, 70%\\) *)",
       "Bash(git commit -q -m 'Login: usa FundoFrente \\(paisagem de Marica\\) em cinza no fundo *)",
-      "Bash(git commit -q -m 'Login: fundo 50% e logo com fundo transparente *)"
+      "Bash(git commit -q -m 'Login: fundo 50% e logo com fundo transparente *)",
+      "Bash(git commit -q -m 'Login: fundo em 30% *)"
     ],
     "additionalDirectories": [
       "c:\\Users\\gxfer\\SMGO\\src\\lib"
