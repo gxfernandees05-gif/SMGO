@@ -184,7 +184,9 @@ export async function alternarBloqueioUsuario(id: string, bloquear: boolean): Pr
  * Exclui o usuário definitivamente.
  *
  * Apaga a conta no auth; o profile some por cascata (FK on delete cascade).
- * Um admin não pode excluir a própria conta.
+ * Submissões e arquivos referenciam o autor com `on delete restrict` para
+ * preservar o histórico: se o usuário tiver qualquer um deles, a exclusão é
+ * barrada e orientamos a bloquear. Um admin não pode excluir a própria conta.
  */
 export async function excluirUsuario(id: string): Promise<ResultadoAcao> {
   const admin = await exigirAdmin();
@@ -192,26 +194,51 @@ export async function excluirUsuario(id: string): Promise<ResultadoAcao> {
     return { ok: false, erro: 'Você não pode excluir a própria conta.' };
   }
 
-  const supabase = await criarClienteServidor();
-  const { data: perfil } = await supabase
-    .from('profiles')
-    .select('nome_completo, email')
-    .eq('id', id)
-    .maybeSingle();
-
   const clienteAdmin = criarClienteAdmin();
-  const { error } = await clienteAdmin.auth.admin.deleteUser(id);
-  if (error) return { ok: false, erro: error.message };
 
-  await supabase.rpc('registrar_auditoria', {
-    p_acao: 'exclusao',
-    p_entidade: 'profiles',
-    p_entidade_id: id,
-    p_descricao: `Usuário "${perfil?.nome_completo ?? id}" (${perfil?.email ?? '—'}) excluído.`,
-  });
+  try {
+    const { data: perfil } = await clienteAdmin
+      .from('profiles')
+      .select('nome_completo, email')
+      .eq('id', id)
+      .maybeSingle();
 
-  revalidatePath('/admin/usuarios');
-  return { ok: true, dados: undefined };
+    if (!perfil) return { ok: false, erro: 'Usuário não encontrado.' };
+
+    // Registros que impedem a exclusão (FK on delete restrict).
+    const [{ count: nSubmissoes }, { count: nArquivos }] = await Promise.all([
+      clienteAdmin.from('submissions').select('id', { count: 'exact', head: true }).eq('created_by', id),
+      clienteAdmin.from('arquivos').select('id', { count: 'exact', head: true }).eq('uploaded_by', id),
+    ]);
+
+    if ((nSubmissoes ?? 0) > 0 || (nArquivos ?? 0) > 0) {
+      return {
+        ok: false,
+        erro:
+          'Este usuário possui submissões ou arquivos vinculados e não pode ser excluído. ' +
+          'Use "Bloquear" para revogar o acesso preservando o histórico.',
+      };
+    }
+
+    const { error } = await clienteAdmin.auth.admin.deleteUser(id);
+    if (error) {
+      return { ok: false, erro: error.message || 'Não foi possível excluir o usuário.' };
+    }
+
+    const supabase = await criarClienteServidor();
+    await supabase.rpc('registrar_auditoria', {
+      p_acao: 'exclusao',
+      p_entidade: 'profiles',
+      p_entidade_id: id,
+      p_descricao: `Usuário "${perfil.nome_completo ?? id}" (${perfil.email ?? '—'}) excluído.`,
+    });
+
+    revalidatePath('/admin/usuarios');
+    return { ok: true, dados: undefined };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : 'Falha ao excluir o usuário.';
+    return { ok: false, erro: msg };
+  }
 }
 
 /**
