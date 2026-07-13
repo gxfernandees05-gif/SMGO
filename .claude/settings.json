@@ -125,7 +125,8 @@
       "Bash(git commit -q -m 'Ficha do projeto: exibe todas as respostas do formulario da fase atual *)",
       "Bash(git commit -q -m 'Ficha do projeto: refina o visual do card de respostas *)",
       "Bash(git commit -q -m 'Ficha: cabecalhos de secao maiores e remove divisorias de baixa opacidade *)",
-      "Bash(git commit -q -m 'Ficha: escala tipografica 16/14/12 \\(secao em caixa alta\\) e divisorias de volta *)"
+      "Bash(git commit -q -m 'Ficha: escala tipografica 16/14/12 \\(secao em caixa alta\\) e divisorias de volta *)",
+      "Bash(git commit -q -m 'Ficha: remove as divisorias entre campos \\(mantem entre secoes e no bloco longo\\) *)"
     ],
     "additionalDirectories": [
       "c:\\Users\\gxfer\\SMGO\\src\\lib"

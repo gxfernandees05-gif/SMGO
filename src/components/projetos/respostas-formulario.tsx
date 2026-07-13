@@ -140,10 +140,7 @@ export function RespostasFormulario({
                 }
 
                 return (
-                  <div
-                    key={campo.id}
-                    className="border-border/50 flex flex-col gap-0.5 border-b pb-3 last:border-b-0 sm:[&:nth-last-child(-n+2)]:border-b-0"
-                  >
+                  <div key={campo.id} className="flex flex-col gap-0.5">
                     {/* Rótulo — 14px */}
                     <dt className="text-muted-foreground text-sm">{campo.label}</dt>
                     {/* Valor — 12px */}
