@@ -4,6 +4,8 @@ import {
   ArrowLeft,
   Building2,
   CalendarClock,
+  Download,
+  Eye,
   FileText,
   History,
   Landmark,
@@ -345,18 +347,29 @@ export default async function PaginaDetalheProjeto({ params }: Props) {
               ) : (
                 <ul className="divide-border divide-y">
                   {(submissoes.data ?? []).map((s) => (
-                    <li key={s.id} className="flex items-center gap-3 py-3">
-                      <div className="min-w-0 flex-1">
+                    <li key={s.id} className="hover:bg-accent/40 -mx-2 flex items-center gap-3 rounded-md px-2 py-3">
+                      <Link href={`/admin/submissoes/${s.id}`} className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium">{s.form_nome}</p>
                         <p className="text-muted-foreground text-xs">
                           <span className="font-mono">{s.protocolo}</span> · versão {s.form_versao} ·{' '}
                           {s.autor_nome}
                         </p>
-                      </div>
+                      </Link>
                       <EtiquetaSubmissao valor={s.status} />
-                      <span className="text-muted-foreground w-28 text-right text-xs">
+                      <span className="text-muted-foreground hidden w-24 text-right text-xs sm:inline">
                         {formatarData(s.submitted_at)}
                       </span>
+                      <Button variant="ghost" size="icon" aria-label="Ver formulário" render={<Link href={`/admin/submissoes/${s.id}`} />}>
+                        <Eye className="size-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Baixar PDF"
+                        render={<a href={`/api/exportar/submissao?id=${s.id}`} />}
+                      >
+                        <Download className="size-4" />
+                      </Button>
                     </li>
                   ))}
                 </ul>

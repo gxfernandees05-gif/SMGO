@@ -21,7 +21,8 @@
     "dev:webpack": "next dev",
     "db:test:projeto": "node scripts/dev/test-links-projeto.mjs",
     "db:push": "node scripts/deploy/aplicar-banco-remoto.mjs",
-    "test:respostas": "tsx scripts/dev/test-respostas.mts"
+    "test:respostas": "tsx scripts/dev/test-respostas.mts",
+    "test:pdf": "tsx scripts/dev/test-pdf-submissao.mts"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",

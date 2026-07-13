@@ -1,4 +1,4 @@
-import { valorLegivel } from '../../src/components/projetos/respostas-formulario';
+import { valorLegivel } from '../../src/lib/formularios/valores';
 
 const campo = (over: Record<string, unknown>) => ({
   id: 'f', ordem: 0, chave: 'x', label: 'X', tipo: 'texto', obrigatorio: false,

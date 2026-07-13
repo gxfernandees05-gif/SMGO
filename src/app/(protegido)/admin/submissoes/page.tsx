@@ -94,7 +94,11 @@ export default async function PaginaAdminSubmissoes({ searchParams }: { searchPa
           <TableBody>
             {submissoes.map((s) => (
               <TableRow key={s.id} className="hover:bg-accent/40">
-                <TableCell className="font-mono text-xs">{s.protocolo}</TableCell>
+                <TableCell className="font-mono text-xs">
+                  <Link href={`/admin/submissoes/${s.id}`} className="hover:underline">
+                    {s.protocolo}
+                  </Link>
+                </TableCell>
 
                 <TableCell className="max-w-48">
                   <p className="truncate text-sm">{s.form_nome}</p>

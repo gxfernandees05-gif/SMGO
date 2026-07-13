@@ -1,96 +1,14 @@
-import {
-  chaveTextoLivre,
-  type ArquivoAnexado,
-  type CampoFormulario,
-  type Coordenadas,
-  type SchemaFormulario,
-  type ValoresFormulario,
-} from '@/lib/formularios/tipos';
-import { formatarMoeda, formatarData, formatarNumero } from '@/lib/formatadores';
-import { formatarCnpj, formatarTelefone } from '@/lib/validadores';
+import type { SchemaFormulario, ValoresFormulario } from '@/lib/formularios/tipos';
+import { valorLegivel, valorVazio, CAMPOS_MONO, type MapasFonte } from '@/lib/formularios/valores';
 
-/** Mapas id -> rótulo para os campos com `config.fonte` (bairros, empresas, secretarias). */
-export type MapasFonte = {
-  bairros?: Map<string, string>;
-  empresas?: Map<string, string>;
-  secretarias?: Map<string, string>;
-};
-
-function vazio(v: unknown): boolean {
-  return (
-    v === null ||
-    v === undefined ||
-    v === '' ||
-    (Array.isArray(v) && v.length === 0) ||
-    (typeof v === 'object' && !Array.isArray(v) && Object.keys(v as object).length === 0)
-  );
-}
-
-/** Resolve um valor de opção para o rótulo legível. */
-function rotuloOpcao(campo: CampoFormulario, valor: string, mapas: MapasFonte): string {
-  const fonte = campo.config.fonte;
-  if (fonte === 'bairros' || fonte === 'empresas' || fonte === 'secretarias') {
-    const mapa = mapas[fonte];
-    if (mapa) return mapa.get(valor) ?? valor;
-  }
-  return campo.opcoes.find((o) => o.valor === valor)?.rotulo ?? valor;
-}
-
-/** Texto complementar de uma opção "Outro: ____", se houver. */
-function complementoLivre(campo: CampoFormulario, dados: ValoresFormulario): string {
-  const extra = dados[chaveTextoLivre(campo.chave)];
-  return typeof extra === 'string' && extra.trim() !== '' ? ` (${extra.trim()})` : '';
-}
-
-/** Valor legível de um campo (exportado para teste). '—' quando vazio. */
-export function valorLegivel(campo: CampoFormulario, dados: ValoresFormulario, mapas: MapasFonte): string {
-  const v = dados[campo.chave];
-  if (vazio(v)) return '—';
-
-  switch (campo.tipo) {
-    case 'moeda':
-      return formatarMoeda(v as number);
-    case 'percentual':
-      return `${formatarNumero(v as number)}%`;
-    case 'inteiro':
-    case 'decimal':
-      return formatarNumero(v as number);
-    case 'data':
-      return formatarData(v as string);
-    case 'booleano':
-      return v ? 'Sim' : 'Não';
-    case 'cnpj':
-      return formatarCnpj(String(v));
-    case 'telefone':
-      return formatarTelefone(String(v));
-    case 'coordenadas': {
-      const c = v as Coordenadas;
-      return c?.lat != null && c?.lng != null ? `${c.lat}, ${c.lng}` : '—';
-    }
-    case 'arquivo': {
-      const arr = v as ArquivoAnexado[];
-      return Array.isArray(arr) ? arr.map((a) => a.nome).join(', ') : '—';
-    }
-    case 'select':
-    case 'radio':
-      return rotuloOpcao(campo, String(v), mapas) + complementoLivre(campo, dados);
-    case 'checkbox': {
-      const arr = (v as string[]).map((x) => rotuloOpcao(campo, x, mapas));
-      return arr.join(', ') + complementoLivre(campo, dados);
-    }
-    default:
-      return String(v);
-  }
-}
-
-/** Valores que ficam mais legíveis em fonte monoespaçada. */
-const MONO: ReadonlySet<string> = new Set(['cnpj', 'coordenadas']);
+export type { MapasFonte } from '@/lib/formularios/valores';
 
 /**
  * Ficha completa: todas as respostas de uma submissão, agrupadas por seção.
  * Mostra apenas os campos preenchidos (as "informações informadas"). Campos de
  * texto longo ganham a largura toda com um bloco destacado; os demais entram
- * num grid de duas colunas.
+ * num grid de duas colunas. Escala: seção 16px (caixa alta), rótulo 14px,
+ * valor 12px.
  */
 export function RespostasFormulario({
   schema,
@@ -108,13 +26,12 @@ export function RespostasFormulario({
       {secoes.map((secao) => {
         const campos = [...secao.campos]
           .sort((a, b) => a.ordem - b.ordem)
-          .filter((c) => !vazio(dados[c.chave]));
+          .filter((c) => !valorVazio(dados[c.chave]));
 
         if (campos.length === 0) return null;
 
         return (
           <section key={secao.id} className="py-6 first:pt-0 last:pb-0">
-            {/* Título da seção — 16px, caixa alta */}
             <h3 className="mb-4 flex items-center gap-2 text-base font-semibold tracking-wide uppercase">
               <span className="bg-primary inline-block h-4 w-[3px] rounded-full" />
               {secao.titulo}
@@ -124,14 +41,12 @@ export function RespostasFormulario({
               {campos.map((campo) => {
                 const valor = valorLegivel(campo, dados, mapas);
                 const largo = campo.tipo === 'texto_longo';
-                const mono = MONO.has(campo.tipo);
+                const mono = CAMPOS_MONO.has(campo.tipo);
 
                 if (largo) {
                   return (
                     <div key={campo.id} className="sm:col-span-2">
-                      {/* Rótulo — 14px */}
                       <dt className="text-muted-foreground mb-1.5 text-sm">{campo.label}</dt>
-                      {/* Valor — 12px, em bloco com borda */}
                       <dd className="bg-muted/40 border-border/50 rounded-lg border p-3 text-xs leading-relaxed whitespace-pre-wrap">
                         {valor}
                       </dd>
@@ -141,9 +56,7 @@ export function RespostasFormulario({
 
                 return (
                   <div key={campo.id} className="flex flex-col gap-0.5">
-                    {/* Rótulo — 14px */}
                     <dt className="text-muted-foreground text-sm">{campo.label}</dt>
-                    {/* Valor — 12px */}
                     <dd className={`text-xs font-medium ${mono ? 'font-mono' : ''}`}>{valor}</dd>
                   </div>
                 );
