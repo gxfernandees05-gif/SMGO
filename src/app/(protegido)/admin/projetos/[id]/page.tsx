@@ -37,7 +37,9 @@ import {
   rotular,
 } from '@/lib/formatadores';
 import { Comentarios } from '@/components/projetos/comentarios';
+import { RespostasFormulario } from '@/components/projetos/respostas-formulario';
 import { siteUrl } from '@/lib/env';
+import type { SchemaFormulario, ValoresFormulario } from '@/lib/formularios/tipos';
 import { GerarLinkProjeto } from './gerar-link-projeto';
 
 type Props = { params: Promise<{ id: string }> };
@@ -73,31 +75,55 @@ export default async function PaginaDetalheProjeto({ params }: Props) {
 
   if (!projeto) notFound();
 
-  const [eventos, submissoes, arquivos, historico] = await Promise.all([
-    supabase
-      .from('projeto_eventos')
-      .select('*, profiles(nome_completo)')
-      .eq('projeto_id', id)
-      .order('ocorrido_em', { ascending: false }),
-    supabase
-      .from('vw_submissoes_listagem')
-      .select('*')
-      .eq('projeto_id', id)
-      .order('submitted_at', { ascending: false }),
-    supabase
-      .from('arquivos')
-      .select('*')
-      .eq('projeto_id', id)
-      .is('deleted_at', null)
-      .order('created_at', { ascending: false }),
-    supabase
-      .from('historico')
-      .select('*, profiles(nome_completo)')
-      .eq('tabela', 'projetos')
-      .eq('registro_id', id)
-      .order('created_at', { ascending: false })
-      .limit(100),
-  ]);
+  const [eventos, submissoes, arquivos, historico, ultimaSub, bairrosRef, empresasRef, secretariasRef] =
+    await Promise.all([
+      supabase
+        .from('projeto_eventos')
+        .select('*, profiles(nome_completo)')
+        .eq('projeto_id', id)
+        .order('ocorrido_em', { ascending: false }),
+      supabase
+        .from('vw_submissoes_listagem')
+        .select('*')
+        .eq('projeto_id', id)
+        .order('submitted_at', { ascending: false }),
+      supabase
+        .from('arquivos')
+        .select('*')
+        .eq('projeto_id', id)
+        .is('deleted_at', null)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('historico')
+        .select('*, profiles(nome_completo)')
+        .eq('tabela', 'projetos')
+        .eq('registro_id', id)
+        .order('created_at', { ascending: false })
+        .limit(100),
+      // Submissão mais recente já processada = a "fase atual" preenchida.
+      supabase
+        .from('submissions')
+        .select('dados, submitted_at, forms(nome), form_versions(versao, schema_snapshot)')
+        .eq('projeto_id', id)
+        .neq('status', 'rascunho')
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase.from('bairros').select('id, nome'),
+      supabase.from('empresas').select('id, razao_social'),
+      supabase.from('secretarias').select('id, nome, sigla'),
+    ]);
+
+  // Mapas id -> rótulo para resolver os campos de seleção por fonte.
+  const mapasFonte = {
+    bairros: new Map((bairrosRef.data ?? []).map((b) => [b.id, b.nome])),
+    empresas: new Map((empresasRef.data ?? []).map((e) => [e.id, e.razao_social])),
+    secretarias: new Map((secretariasRef.data ?? []).map((s) => [s.id, `${s.sigla} — ${s.nome}`])),
+  };
+
+  const schemaAtual = ultimaSub.data?.form_versions?.schema_snapshot as
+    | SchemaFormulario
+    | undefined;
 
   const percentual =
     projeto.fase === 'execucao' ? projeto.percentual_fisico : projeto.percentual_desenvolvimento;
@@ -232,6 +258,28 @@ export default async function PaginaDetalheProjeto({ params }: Props) {
           </CardContent>
         </Card>
       </div>
+
+      {/* Formulário completo da fase atual (última submissão preenchida). */}
+      {schemaAtual && ultimaSub.data && (
+        <Card className="mt-4">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-medium">
+              {ultimaSub.data.forms?.nome ?? 'Formulário preenchido'}
+            </CardTitle>
+            <p className="text-muted-foreground text-xs">
+              Todas as informações da fase atual · versão {ultimaSub.data.form_versions?.versao} ·
+              preenchido em {formatarData(ultimaSub.data.submitted_at)}
+            </p>
+          </CardHeader>
+          <CardContent>
+            <RespostasFormulario
+              schema={schemaAtual}
+              dados={(ultimaSub.data.dados ?? {}) as ValoresFormulario}
+              mapas={mapasFonte}
+            />
+          </CardContent>
+        </Card>
+      )}
 
       <Tabs defaultValue="timeline" className="mt-4">
         <TabsList>
