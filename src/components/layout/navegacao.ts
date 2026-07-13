@@ -13,6 +13,7 @@ import {
   Inbox,
   Map,
   Link2,
+  CalendarClock,
 } from 'lucide-react';
 
 export type ItemNavegacao = {
@@ -53,6 +54,7 @@ export const NAVEGACAO_ADMIN: GrupoNavegacao[] = [
       { titulo: 'Submissões', href: '/admin/submissoes', icone: Inbox },
       { titulo: 'Formulários', href: '/admin/formularios', icone: FileStack },
       { titulo: 'Links públicos', href: '/admin/links', icone: Link2 },
+      { titulo: 'Coletas', href: '/admin/coletas', icone: CalendarClock },
     ],
   },
   {

@@ -166,6 +166,57 @@ export type Database = {
         };
         Relationships: [];
       };
+      coletas: {
+        Row: {
+          id: string;
+          form_id: string;
+          nome: string;
+          abre_em: string;
+          fecha_em: string;
+          ativo: boolean;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          form_id: string;
+          nome: string;
+          abre_em: string;
+          fecha_em: string;
+          ativo?: boolean;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          form_id?: string;
+          nome?: string;
+          abre_em?: string;
+          fecha_em?: string;
+          ativo?: boolean;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "coletas_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "coletas_form_id_fkey";
+            columns: ["form_id"];
+            isOneToOne: false;
+            referencedRelation: "forms";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       comentarios: {
         Row: {
           id: string;
@@ -1356,6 +1407,20 @@ export type Database = {
       };
     };
     Views: {
+      vw_coletas_abertas: {
+        Row: {
+          id: string | null;
+          form_id: string | null;
+          nome: string | null;
+          abre_em: string | null;
+          fecha_em: string | null;
+          dias_restantes: number | null;
+          form_nome: string | null;
+          form_slug: string | null;
+          fase_alvo: "planejamento" | "licitacao" | "execucao" | "concluido" | "paralisado" | "cancelado" | null;
+        };
+        Relationships: [];
+      };
       vw_dashboard_resumo: {
         Row: {
           total_submissoes: number | null;
@@ -1548,6 +1613,12 @@ export type Database = {
           p_submission_id: string;
         };
         Returns: undefined;
+      };
+      coleta_aberta: {
+        Args: {
+          p_form_id: string;
+        };
+        Returns: boolean;
       };
       current_role_smgo: {
         Args: Record<string, never>;

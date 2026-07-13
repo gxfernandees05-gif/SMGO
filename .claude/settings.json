@@ -139,7 +139,10 @@
       "Bash(vercel logs *)",
       "Bash(git commit -q -m 'Botao Formularios: usa Dialog \\(padrao estavel\\) no lugar do DropdownMenu que estourava *)",
       "Bash(git commit -q -m 'Submissoes: botao Visualizar na fila + moderacao \\(aprovar/devolver\\) na tela do formulario *)",
-      "Bash(git commit -q -m 'Formulario publico: remove '\\\\''Quem esta preenchendo'\\\\'' \\(nome/email agora opcionais\\) *)"
+      "Bash(git commit -q -m 'Formulario publico: remove '\\\\''Quem esta preenchendo'\\\\'' \\(nome/email agora opcionais\\) *)",
+      "Skill(artifact-design)",
+      "Skill(artifact-design:*)",
+      "Bash(git commit -q -m 'Coletas: janela de preenchimento por data \\(tabela + admin\\) *)"
     ],
     "additionalDirectories": [
       "c:\\Users\\gxfer\\SMGO\\src\\lib"
