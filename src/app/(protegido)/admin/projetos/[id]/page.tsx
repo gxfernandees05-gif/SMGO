@@ -262,16 +262,26 @@ export default async function PaginaDetalheProjeto({ params }: Props) {
       {/* Formulário completo da fase atual (última submissão preenchida). */}
       {schemaAtual && ultimaSub.data && (
         <Card className="mt-4">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium">
-              {ultimaSub.data.forms?.nome ?? 'Formulário preenchido'}
-            </CardTitle>
-            <p className="text-muted-foreground text-xs">
-              Todas as informações da fase atual · versão {ultimaSub.data.form_versions?.versao} ·
-              preenchido em {formatarData(ultimaSub.data.submitted_at)}
-            </p>
+          <CardHeader className="border-b pb-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="bg-primary/10 text-primary flex size-9 shrink-0 items-center justify-center rounded-lg">
+                  <FileText className="size-[18px]" />
+                </div>
+                <div className="min-w-0">
+                  <CardTitle className="truncate text-sm font-semibold">
+                    {ultimaSub.data.forms?.nome ?? 'Formulário preenchido'}
+                  </CardTitle>
+                  <p className="text-muted-foreground mt-0.5 text-xs">
+                    Fase atual · versão {ultimaSub.data.form_versions?.versao} · preenchido em{' '}
+                    {formatarData(ultimaSub.data.submitted_at)}
+                  </p>
+                </div>
+              </div>
+              <EtiquetaFase valor={projeto.fase} />
+            </div>
           </CardHeader>
-          <CardContent>
+          <CardContent className="pt-5">
             <RespostasFormulario
               schema={schemaAtual}
               dados={(ultimaSub.data.dados ?? {}) as ValoresFormulario}

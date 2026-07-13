@@ -122,7 +122,8 @@
       "Bash(export SCRATCH=\"C:/Users/gxfer/AppData/Local/Temp/claude/c--Users-gxfer-SMGO/373f0e9d-295f-4e47-b97c-ed79430da50c/scratchpad/email\")",
       "Bash(npx tsx *)",
       "Bash(node -e \"const fs=require\\('fs'\\);const p=JSON.parse\\(fs.readFileSync\\('package.json','utf8'\\)\\);p.scripts['test:respostas']='tsx scripts/dev/test-respostas.mts';fs.writeFileSync\\('package.json',JSON.stringify\\(p,null,2\\)\\);\")",
-      "Bash(git commit -q -m 'Ficha do projeto: exibe todas as respostas do formulario da fase atual *)"
+      "Bash(git commit -q -m 'Ficha do projeto: exibe todas as respostas do formulario da fase atual *)",
+      "Bash(git commit -q -m 'Ficha do projeto: refina o visual do card de respostas *)"
     ],
     "additionalDirectories": [
       "c:\\Users\\gxfer\\SMGO\\src\\lib"

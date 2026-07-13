@@ -83,10 +83,14 @@ export function valorLegivel(campo: CampoFormulario, dados: ValoresFormulario, m
   }
 }
 
+/** Valores que ficam mais legíveis em fonte monoespaçada. */
+const MONO: ReadonlySet<string> = new Set(['cnpj', 'coordenadas']);
+
 /**
  * Ficha completa: todas as respostas de uma submissão, agrupadas por seção.
  * Mostra apenas os campos preenchidos (as "informações informadas"). Campos de
- * texto longo ganham a largura toda; os demais entram num grid.
+ * texto longo ganham a largura toda com um bloco destacado; os demais entram
+ * num grid de duas colunas.
  */
 export function RespostasFormulario({
   schema,
@@ -100,7 +104,7 @@ export function RespostasFormulario({
   const secoes = [...schema.secoes].sort((a, b) => a.ordem - b.ordem);
 
   return (
-    <div className="space-y-6">
+    <div className="divide-border divide-y">
       {secoes.map((secao) => {
         const campos = [...secao.campos]
           .sort((a, b) => a.ordem - b.ordem)
@@ -109,30 +113,47 @@ export function RespostasFormulario({
         if (campos.length === 0) return null;
 
         return (
-          <div key={secao.id}>
-            <h3 className="text-muted-foreground mb-3 text-xs font-semibold tracking-wide uppercase">
+          <section key={secao.id} className="py-5 first:pt-0 last:pb-0">
+            <h3 className="text-muted-foreground mb-4 flex items-center gap-2 text-xs font-semibold tracking-wide uppercase">
+              <span className="bg-primary inline-block h-3.5 w-[3px] rounded-full" />
               {secao.titulo}
             </h3>
-            <dl className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
+
+            <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2">
               {campos.map((campo) => {
+                const valor = valorLegivel(campo, dados, mapas);
                 const largo = campo.tipo === 'texto_longo';
+                const mono = MONO.has(campo.tipo);
+
+                if (largo) {
+                  return (
+                    <div key={campo.id} className="sm:col-span-2">
+                      <dt className="text-muted-foreground/80 mb-1.5 text-[11px] font-medium tracking-wide uppercase">
+                        {campo.label}
+                      </dt>
+                      <dd className="bg-muted/40 border-border/60 rounded-lg border p-3 text-sm leading-relaxed whitespace-pre-wrap">
+                        {valor}
+                      </dd>
+                    </div>
+                  );
+                }
+
                 return (
-                  <div key={campo.id} className={largo ? 'sm:col-span-2' : ''}>
-                    <dt className="text-muted-foreground text-xs">{campo.label}</dt>
-                    <dd
-                      className={
-                        largo
-                          ? 'mt-1 text-sm whitespace-pre-wrap'
-                          : 'mt-0.5 text-sm font-medium'
-                      }
-                    >
-                      {valorLegivel(campo, dados, mapas)}
+                  <div
+                    key={campo.id}
+                    className="border-border/40 flex flex-col gap-0.5 border-b pb-3 last:border-b-0 sm:[&:nth-last-child(-n+2)]:border-b-0"
+                  >
+                    <dt className="text-muted-foreground/80 text-[11px] font-medium tracking-wide uppercase">
+                      {campo.label}
+                    </dt>
+                    <dd className={`text-sm font-medium ${mono ? 'font-mono text-[13px]' : ''}`}>
+                      {valor}
                     </dd>
                   </div>
                 );
               })}
             </dl>
-          </div>
+          </section>
         );
       })}
     </div>
