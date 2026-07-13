@@ -36,6 +36,10 @@ export const NAVEGACAO_USUARIO: GrupoNavegacao[] = [
       { titulo: 'Minhas submissões', href: '/minhas-submissoes', icone: Inbox },
     ],
   },
+  {
+    rotulo: 'Acompanhamento',
+    itens: [{ titulo: 'Projetos e obras', href: '/projetos', icone: FolderKanban }],
+  },
 ];
 
 export const NAVEGACAO_ADMIN: GrupoNavegacao[] = [
