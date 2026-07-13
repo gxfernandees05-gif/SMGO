@@ -3,8 +3,9 @@
 import { useActionState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import Image from 'next/image';
 import { Suspense } from 'react';
-import { HardHat, Loader2, TriangleAlert } from 'lucide-react';
+import { Loader2, TriangleAlert } from 'lucide-react';
 import { useFormStatus } from 'react-dom';
 
 import { entrar, type EstadoLogin } from '@/app/actions/auth';
@@ -74,14 +75,15 @@ export default function PaginaLogin() {
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-12">
       <div className="w-full max-w-sm">
-        <div className="mb-8 flex flex-col items-center text-center">
-          <div className="bg-primary/10 text-primary mb-4 flex size-12 items-center justify-center rounded-xl">
-            <HardHat className="size-6" />
-          </div>
-          <h1 className="text-2xl font-semibold tracking-tight">SMGO</h1>
-          <p className="text-muted-foreground mt-1 text-sm text-balance">
-            Secretaria Municipal de Grandes Obras
-          </p>
+        <div className="mb-8 flex justify-center">
+          <Image
+            src="/logo-smgo.jpg"
+            alt="SMGO — Secretaria de Grandes Obras, Prefeitura de Maricá"
+            width={612}
+            height={408}
+            priority
+            className="h-auto w-full max-w-[260px]"
+          />
         </div>
 
         <Card>
