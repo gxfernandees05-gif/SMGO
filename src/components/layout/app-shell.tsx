@@ -1,21 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import Link from 'next/link';
-import { Menu, LogOut, User as UserIcon } from 'lucide-react';
+import { Menu, LogOut } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Badge } from '@/components/ui/badge';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 
 import { BarraLateral } from './barra-lateral';
 import { Notificacoes } from './notificacoes';
@@ -33,6 +23,7 @@ function iniciais(nome: string, email: string): string {
 
 export function AppShell({ perfil, children }: { perfil: Perfil; children: React.ReactNode }) {
   const [menuAberto, setMenuAberto] = useState(false);
+  const [menuUsuario, setMenuUsuario] = useState(false);
 
   return (
     <div className="flex min-h-screen">
@@ -61,8 +52,14 @@ export function AppShell({ perfil, children }: { perfil: Perfil; children: React
 
           <Notificacoes />
 
-          <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="ghost" className="h-9 gap-2 px-2" />}>
+          <div className="relative">
+            <Button
+              variant="ghost"
+              className="h-9 gap-2 px-2"
+              aria-haspopup="menu"
+              aria-expanded={menuUsuario}
+              onClick={() => setMenuUsuario((o) => !o)}
+            >
               <Avatar className="size-7">
                 <AvatarFallback className="text-[11px]">
                   {iniciais(perfil.nome_completo, perfil.email)}
@@ -71,38 +68,37 @@ export function AppShell({ perfil, children }: { perfil: Perfil; children: React
               <span className="hidden max-w-32 truncate text-sm sm:inline">
                 {perfil.nome_completo || perfil.email}
               </span>
-            </DropdownMenuTrigger>
+            </Button>
 
-            <DropdownMenuContent align="end" className="w-56">
-              <DropdownMenuLabel className="font-normal">
-                <p className="truncate text-sm font-medium">{perfil.nome_completo || '—'}</p>
-                <p className="text-muted-foreground truncate text-xs">{perfil.email}</p>
-                <Badge variant="secondary" className="mt-1.5 text-[10px]">
-                  {perfil.role === 'admin' ? 'Administrador' : 'Usuário'}
-                </Badge>
-              </DropdownMenuLabel>
-
-              <DropdownMenuSeparator />
-
-              <DropdownMenuItem nativeButton={false} render={<Link href="/perfil" />}>
-                <UserIcon className="mr-2 size-4" />
-                Meu perfil
-              </DropdownMenuItem>
-
-              <DropdownMenuSeparator />
-
-              <DropdownMenuItem
-                onSelect={(e) => {
-                  e.preventDefault();
-                  void sair();
-                }}
-                className="text-destructive focus:text-destructive"
-              >
-                <LogOut className="mr-2 size-4" />
-                Sair
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+            {menuUsuario && (
+              <>
+                {/* Fecha ao clicar fora */}
+                <div className="fixed inset-0 z-30" onClick={() => setMenuUsuario(false)} aria-hidden />
+                <div
+                  role="menu"
+                  className="bg-popover text-popover-foreground absolute right-0 z-40 mt-1 w-56 rounded-lg border p-1 shadow-md"
+                >
+                  <div className="px-2 py-1.5">
+                    <p className="truncate text-sm font-medium">{perfil.nome_completo || '—'}</p>
+                    <p className="text-muted-foreground truncate text-xs">{perfil.email}</p>
+                  </div>
+                  <div className="bg-border my-1 h-px" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuUsuario(false);
+                      void sair();
+                    }}
+                    className="text-destructive hover:bg-accent flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm"
+                  >
+                    <LogOut className="size-4" />
+                    Sair
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </header>
 
         <main className="min-w-0 flex-1 p-4 lg:p-6">{children}</main>
