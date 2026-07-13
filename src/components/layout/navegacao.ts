@@ -6,7 +6,6 @@ import {
   Users,
   Building2,
   Landmark,
-  Boxes,
   ScrollText,
   Settings,
   ClipboardList,
@@ -62,7 +61,6 @@ export const NAVEGACAO_ADMIN: GrupoNavegacao[] = [
     itens: [
       { titulo: 'Usuários', href: '/admin/usuarios', icone: Users },
       { titulo: 'Secretarias', href: '/admin/secretarias', icone: Landmark },
-      { titulo: 'Departamentos', href: '/admin/departamentos', icone: Boxes },
       { titulo: 'Empresas', href: '/admin/empresas', icone: Building2 },
     ],
   },

@@ -9,7 +9,6 @@ import { criarClienteServidor } from '@/lib/supabase/server';
 import { sanitizarTermoBusca } from '@/lib/busca';
 import { exigirAdmin } from '@/lib/auth';
 import { formatarDataHora, rotular } from '@/lib/formatadores';
-import { formatarTelefone } from '@/lib/validadores';
 import { cn } from '@/lib/utils';
 import { DialogoUsuario } from './dialogo-usuario';
 import { LinhaAcoesUsuario } from './linha-acoes';
@@ -30,14 +29,15 @@ export default async function PaginaUsuarios({ searchParams }: { searchParams: P
   const { q, papel, status } = await searchParams;
   const supabase = await criarClienteServidor();
 
-  const [{ data: secretarias }, { data: departamentos }] = await Promise.all([
-    supabase.from('secretarias').select('id, nome, sigla').eq('ativo', true).order('sigla'),
-    supabase.from('departamentos').select('id, nome, secretaria_id').eq('ativo', true).order('nome'),
-  ]);
+  const { data: secretarias } = await supabase
+    .from('secretarias')
+    .select('id, nome, sigla')
+    .eq('ativo', true)
+    .order('sigla');
 
   let query = supabase
     .from('profiles')
-    .select('*, secretarias(nome, sigla), departamentos(nome)')
+    .select('*, secretarias(nome, sigla)')
     .order('nome_completo');
 
   if (papel === 'admin' || papel === 'usuario') query = query.eq('role', papel);
@@ -50,7 +50,6 @@ export default async function PaginaUsuarios({ searchParams }: { searchParams: P
   const { data: usuarios } = await query;
 
   const listaSecretarias = secretarias ?? [];
-  const listaDepartamentos = departamentos ?? [];
 
   return (
     <>
@@ -60,7 +59,6 @@ export default async function PaginaUsuarios({ searchParams }: { searchParams: P
         acoes={
           <DialogoUsuario
             secretarias={listaSecretarias}
-            departamentos={listaDepartamentos}
             trigger={
               <Button>
                 <UserPlus />
@@ -101,9 +99,6 @@ export default async function PaginaUsuarios({ searchParams }: { searchParams: P
                   <TableCell>
                     <p className="text-sm font-medium">{u.nome_completo || '—'}</p>
                     <p className="text-muted-foreground text-xs">{u.email}</p>
-                    {u.telefone && (
-                      <p className="text-muted-foreground text-xs">{formatarTelefone(u.telefone)}</p>
-                    )}
                   </TableCell>
 
                   <TableCell>
@@ -122,9 +117,6 @@ export default async function PaginaUsuarios({ searchParams }: { searchParams: P
 
                   <TableCell className="text-sm">
                     {u.secretarias?.sigla ?? <span className="text-muted-foreground">—</span>}
-                    {u.departamentos?.nome && (
-                      <p className="text-muted-foreground text-xs">{u.departamentos.nome}</p>
-                    )}
                   </TableCell>
 
                   <TableCell>
@@ -138,11 +130,7 @@ export default async function PaginaUsuarios({ searchParams }: { searchParams: P
                   </TableCell>
 
                   <TableCell className="text-right">
-                    <LinhaAcoesUsuario
-                      usuario={u}
-                      secretarias={listaSecretarias}
-                      departamentos={listaDepartamentos}
-                    />
+                    <LinhaAcoesUsuario usuario={u} secretarias={listaSecretarias} />
                   </TableCell>
                 </TableRow>
               ))}

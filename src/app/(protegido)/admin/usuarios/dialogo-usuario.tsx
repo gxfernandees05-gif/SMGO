@@ -23,24 +23,21 @@ import {
   atualizarUsuario,
   type EntradaCriarUsuario,
 } from '@/app/actions/usuarios';
-import { formatarTelefone } from '@/lib/validadores';
 import type { Tables } from '@/types/database.types';
 
 const SEM_VINCULO = '__nenhum__';
 
 type OpcaoSecretaria = Pick<Tables<'secretarias'>, 'id' | 'nome' | 'sigla'>;
-type OpcaoDepartamento = Pick<Tables<'departamentos'>, 'id' | 'nome' | 'secretaria_id'>;
 
 type Props = {
   secretarias: OpcaoSecretaria[];
-  departamentos: OpcaoDepartamento[];
   usuario?: Tables<'profiles'>;
   trigger?: ReactElement;
   open?: boolean;
   onOpenChange?: (aberto: boolean) => void;
 };
 
-export function DialogoUsuario({ secretarias, departamentos, usuario, trigger, open, onOpenChange }: Props) {
+export function DialogoUsuario({ secretarias, usuario, trigger, open, onOpenChange }: Props) {
   const editando = Boolean(usuario);
   const [interno, setInterno] = useState(false);
   const aberto = open ?? interno;
@@ -51,26 +48,17 @@ export function DialogoUsuario({ secretarias, departamentos, usuario, trigger, o
 
   const [nome, setNome] = useState(usuario?.nome_completo ?? '');
   const [email, setEmail] = useState(usuario?.email ?? '');
-  const [cargo, setCargo] = useState(usuario?.cargo ?? '');
-  const [telefone, setTelefone] = useState(usuario?.telefone ? formatarTelefone(usuario.telefone) : '');
   const [role, setRole] = useState<'admin' | 'usuario'>(usuario?.role ?? 'usuario');
   const [secretariaId, setSecretariaId] = useState(usuario?.secretaria_id ?? SEM_VINCULO);
-  const [departamentoId, setDepartamentoId] = useState(usuario?.departamento_id ?? SEM_VINCULO);
   const [senha, setSenha] = useState('');
-
-  const departamentosVisiveis =
-    secretariaId === SEM_VINCULO ? [] : departamentos.filter((d) => d.secretaria_id === secretariaId);
 
   function reiniciar() {
     setErros({});
     if (!editando) {
       setNome('');
       setEmail('');
-      setCargo('');
-      setTelefone('');
       setRole('usuario');
       setSecretariaId(SEM_VINCULO);
-      setDepartamentoId(SEM_VINCULO);
       setSenha('');
     }
   }
@@ -79,11 +67,8 @@ export function DialogoUsuario({ secretarias, departamentos, usuario, trigger, o
     setErros({});
     const base = {
       nome_completo: nome,
-      cargo,
-      telefone,
       role,
       secretaria_id: secretariaId === SEM_VINCULO ? '' : secretariaId,
-      departamento_id: departamentoId === SEM_VINCULO ? '' : departamentoId,
     };
 
     iniciar(async () => {
@@ -151,23 +136,6 @@ export function DialogoUsuario({ secretarias, departamentos, usuario, trigger, o
             {erros.email && <p className="text-destructive text-xs">{erros.email}</p>}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="grid gap-2">
-              <Label htmlFor="u-cargo">Cargo</Label>
-              <Input id="u-cargo" value={cargo} onChange={(e) => setCargo(e.target.value)} />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="u-telefone">Telefone</Label>
-              <Input
-                id="u-telefone"
-                inputMode="tel"
-                placeholder="(00) 00000-0000"
-                value={telefone}
-                onChange={(e) => setTelefone(formatarTelefone(e.target.value))}
-              />
-            </div>
-          </div>
-
           <div className="grid gap-2">
             <Label>Papel</Label>
             <Select value={role} onValueChange={(v) => setRole(v as 'admin' | 'usuario')}>
@@ -186,59 +154,26 @@ export function DialogoUsuario({ secretarias, departamentos, usuario, trigger, o
             </Select>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="grid gap-2">
-              <Label>Secretaria</Label>
-              <Select
-                value={secretariaId}
-                onValueChange={(v) => {
-                  setSecretariaId(v ?? SEM_VINCULO);
-                  setDepartamentoId(SEM_VINCULO);
-                }}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue
-                    opcoes={[
-                      { valor: SEM_VINCULO, rotulo: 'Nenhuma' },
-                      ...secretarias.map((s) => ({ valor: s.id, rotulo: s.sigla })),
-                    ]}
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={SEM_VINCULO}>Nenhuma</SelectItem>
-                  {secretarias.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.sigla}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid gap-2">
-              <Label>Departamento</Label>
-              <Select
-                value={departamentoId}
-                onValueChange={(v) => setDepartamentoId(v ?? SEM_VINCULO)}
-                disabled={departamentosVisiveis.length === 0}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue
-                    opcoes={[
-                      { valor: SEM_VINCULO, rotulo: 'Nenhum' },
-                      ...departamentosVisiveis.map((d) => ({ valor: d.id, rotulo: d.nome })),
-                    ]}
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={SEM_VINCULO}>Nenhum</SelectItem>
-                  {departamentosVisiveis.map((d) => (
-                    <SelectItem key={d.id} value={d.id}>
-                      {d.nome}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+          <div className="grid gap-2">
+            <Label>Secretaria</Label>
+            <Select value={secretariaId} onValueChange={(v) => setSecretariaId(v ?? SEM_VINCULO)}>
+              <SelectTrigger className="w-full">
+                <SelectValue
+                  opcoes={[
+                    { valor: SEM_VINCULO, rotulo: 'Nenhuma' },
+                    ...secretarias.map((s) => ({ valor: s.id, rotulo: s.sigla })),
+                  ]}
+                />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={SEM_VINCULO}>Nenhuma</SelectItem>
+                {secretarias.map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.sigla}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           {!editando && (

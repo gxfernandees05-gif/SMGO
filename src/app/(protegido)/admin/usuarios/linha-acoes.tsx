@@ -25,22 +25,22 @@ import {
 import {
   alternarBloqueioUsuario,
   enviarRedefinicaoSenha,
+  excluirUsuario,
 } from '@/app/actions/usuarios';
 import { DialogoUsuario } from './dialogo-usuario';
 import type { Tables } from '@/types/database.types';
 
 type OpcaoSecretaria = Pick<Tables<'secretarias'>, 'id' | 'nome' | 'sigla'>;
-type OpcaoDepartamento = Pick<Tables<'departamentos'>, 'id' | 'nome' | 'secretaria_id'>;
 
 type Props = {
   usuario: Tables<'profiles'>;
   secretarias: OpcaoSecretaria[];
-  departamentos: OpcaoDepartamento[];
 };
 
-export function LinhaAcoesUsuario({ usuario, secretarias, departamentos }: Props) {
+export function LinhaAcoesUsuario({ usuario, secretarias }: Props) {
   const [editar, setEditar] = useState(false);
   const [confirmarBloqueio, setConfirmarBloqueio] = useState(false);
+  const [confirmarExcluir, setConfirmarExcluir] = useState(false);
   const [pendente, iniciar] = useTransition();
 
   const bloqueado = usuario.status === 'bloqueado';
@@ -51,6 +51,15 @@ export function LinhaAcoesUsuario({ usuario, secretarias, departamentos }: Props
       if (r.ok) toast.success(bloqueado ? 'Usuário desbloqueado.' : 'Usuário bloqueado.');
       else toast.error(r.erro);
       setConfirmarBloqueio(false);
+    });
+  }
+
+  function excluir() {
+    iniciar(async () => {
+      const r = await excluirUsuario(usuario.id);
+      if (r.ok) toast.success('Usuário excluído.');
+      else toast.error(r.erro);
+      setConfirmarExcluir(false);
     });
   }
 
@@ -79,13 +88,15 @@ export function LinhaAcoesUsuario({ usuario, secretarias, departamentos }: Props
           >
             {bloqueado ? 'Desbloquear' : 'Bloquear'}
           </DropdownMenuItem>
+          <DropdownMenuItem variant="destructive" onClick={() => setConfirmarExcluir(true)}>
+            Excluir
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 
       <DialogoUsuario
         usuario={usuario}
         secretarias={secretarias}
-        departamentos={departamentos}
         open={editar}
         onOpenChange={setEditar}
       />
@@ -109,6 +120,25 @@ export function LinhaAcoesUsuario({ usuario, secretarias, departamentos }: Props
             >
               {pendente && <Loader2 className="size-4 animate-spin" />}
               {bloqueado ? 'Desbloquear' : 'Bloquear'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={confirmarExcluir} onOpenChange={setConfirmarExcluir}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir usuário?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {usuario.nome_completo || usuario.email} será removido definitivamente do sistema. Esta
+              ação não pode ser desfeita.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={excluir} disabled={pendente}>
+              {pendente && <Loader2 className="size-4 animate-spin" />}
+              Excluir
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

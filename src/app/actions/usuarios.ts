@@ -23,11 +23,11 @@ const uuidOpcional = textoOpcional.refine(
 const criarSchema = z.object({
   email: z.string().trim().email('E-mail inválido.'),
   nome_completo: z.string().trim().min(1, 'Informe o nome completo.'),
-  cargo: textoOpcional,
-  telefone: textoOpcional,
+  cargo: textoOpcional.optional(),
+  telefone: textoOpcional.optional(),
   role: z.enum(['admin', 'usuario']),
   secretaria_id: uuidOpcional,
-  departamento_id: uuidOpcional,
+  departamento_id: uuidOpcional.optional(),
   senha: z
     .union([z.string(), z.undefined(), z.null()])
     .transform((v) => (v ?? '').toString())
@@ -36,11 +36,11 @@ const criarSchema = z.object({
 
 const editarSchema = z.object({
   nome_completo: z.string().trim().min(1, 'Informe o nome completo.'),
-  cargo: textoOpcional,
-  telefone: textoOpcional,
+  cargo: textoOpcional.optional(),
+  telefone: textoOpcional.optional(),
   role: z.enum(['admin', 'usuario']),
   secretaria_id: uuidOpcional,
-  departamento_id: uuidOpcional,
+  departamento_id: uuidOpcional.optional(),
 });
 
 export type EntradaCriarUsuario = z.input<typeof criarSchema>;
@@ -174,6 +174,40 @@ export async function alternarBloqueioUsuario(id: string, bloquear: boolean): Pr
     p_entidade: 'profiles',
     p_entidade_id: id,
     p_descricao: bloquear ? 'Usuário bloqueado.' : 'Usuário desbloqueado.',
+  });
+
+  revalidatePath('/admin/usuarios');
+  return { ok: true, dados: undefined };
+}
+
+/**
+ * Exclui o usuário definitivamente.
+ *
+ * Apaga a conta no auth; o profile some por cascata (FK on delete cascade).
+ * Um admin não pode excluir a própria conta.
+ */
+export async function excluirUsuario(id: string): Promise<ResultadoAcao> {
+  const admin = await exigirAdmin();
+  if (admin.id === id) {
+    return { ok: false, erro: 'Você não pode excluir a própria conta.' };
+  }
+
+  const supabase = await criarClienteServidor();
+  const { data: perfil } = await supabase
+    .from('profiles')
+    .select('nome_completo, email')
+    .eq('id', id)
+    .maybeSingle();
+
+  const clienteAdmin = criarClienteAdmin();
+  const { error } = await clienteAdmin.auth.admin.deleteUser(id);
+  if (error) return { ok: false, erro: error.message };
+
+  await supabase.rpc('registrar_auditoria', {
+    p_acao: 'exclusao',
+    p_entidade: 'profiles',
+    p_entidade_id: id,
+    p_descricao: `Usuário "${perfil?.nome_completo ?? id}" (${perfil?.email ?? '—'}) excluído.`,
   });
 
   revalidatePath('/admin/usuarios');
