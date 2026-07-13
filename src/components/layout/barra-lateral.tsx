@@ -24,7 +24,7 @@ export function BarraLateral({ perfil, aoNavegar }: { perfil: Perfil; aoNavegar?
         aria-hidden
         fill
         sizes="240px"
-        className="pointer-events-none select-none object-cover object-center opacity-90"
+        className="pointer-events-none select-none object-cover object-top opacity-70"
       />
       <Link
         href={perfil.role === 'admin' ? '/admin' : '/formularios'}
@@ -37,7 +37,7 @@ export function BarraLateral({ perfil, aoNavegar }: { perfil: Perfil; aoNavegar?
           width={450}
           height={228}
           priority
-          className="h-auto w-full"
+          className="h-auto w-4/5 max-w-44"
         />
       </Link>
 
