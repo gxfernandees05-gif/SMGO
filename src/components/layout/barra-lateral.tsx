@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import { NAVEGACAO_ADMIN, NAVEGACAO_USUARIO, rotaAtiva } from './navegacao';
+import { SkylineMarica } from './skyline-marica';
 import type { Perfil } from '@/lib/auth';
 
 export function BarraLateral({ perfil, aoNavegar }: { perfil: Perfil; aoNavegar?: () => void }) {
@@ -18,14 +19,14 @@ export function BarraLateral({ perfil, aoNavegar }: { perfil: Perfil; aoNavegar?
     >
       <Link
         href={perfil.role === 'admin' ? '/admin' : '/formularios'}
-        className="relative block overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-black/10 transition-shadow hover:shadow-md"
+        className="relative block px-1 pt-1 transition-opacity hover:opacity-90"
         aria-label="SMGO — Secretaria de Grandes Obras · Prefeitura de Maricá"
       >
         <Image
-          src="/logo-smgo.jpg"
+          src="/logo-smgo-branca.png"
           alt="SMGO — Secretaria de Grandes Obras, Prefeitura de Maricá"
-          width={612}
-          height={408}
+          width={450}
+          height={228}
           priority
           className="h-auto w-full"
         />
@@ -63,6 +64,11 @@ export function BarraLateral({ perfil, aoNavegar }: { perfil: Perfil; aoNavegar?
             </ul>
           </div>
         ))}
+      </div>
+
+      {/* Rodapé decorativo: marcos de Maricá em vermelho mais escuro */}
+      <div className="pointer-events-none relative -mx-4 -mb-4 mt-auto pt-6 text-[#8a0512]">
+        <SkylineMarica className="block w-full" />
       </div>
     </nav>
   );

@@ -152,7 +152,18 @@
       "Bash(git commit -q -m 'UI: tema claro institucional + sidebar vermelha SOMAR *)",
       "Bash(git commit -q -m 'UI: remove textura da sidebar e troca vermelho da marca para #d40416 *)",
       "Bash(file \"C:/Users/gxfer/SMGO/logo/\"*)",
-      "Bash(git commit -q -m 'Sidebar: logo oficial SMGO/Marica em placa branca sobre o vermelho *)"
+      "Bash(git commit -q -m 'Sidebar: logo oficial SMGO/Marica em placa branca sobre o vermelho *)",
+      "Bash(command -v magick)",
+      "Bash(magick -version)",
+      "Bash(command -v convert)",
+      "Bash(command -v python)",
+      "Bash(python -c \"import PIL; print\\('PIL', PIL.__version__\\)\")",
+      "Bash(command -v node)",
+      "Bash(node -e \"try{require\\('sharp'\\);console.log\\('sharp ok'\\)}catch\\(e\\){console.log\\('no sharp'\\)}\")",
+      "Bash(node \"C:/Users/gxfer/AppData/Local/Temp/claude/c--Users-gxfer-SMGO/373f0e9d-295f-4e47-b97c-ed79430da50c/scratchpad/logo-branca.js\")",
+      "Bash(node -e \"for\\(const m of ['playwright','puppeteer','puppeteer-core']\\){try{require.resolve\\(m\\);console.log\\('HAS',m\\)}catch\\(e\\){console.log\\('no',m\\)}}\")",
+      "Bash(node \"C:/Users/gxfer/AppData/Local/Temp/claude/c--Users-gxfer-SMGO/373f0e9d-295f-4e47-b97c-ed79430da50c/scratchpad/render-skyline.js\")",
+      "Bash(git commit -q -m 'Sidebar: logo branca sobre o vermelho + rodape line-art dos marcos de Marica *)"
     ],
     "additionalDirectories": [
       "c:\\Users\\gxfer\\SMGO\\src\\lib"
