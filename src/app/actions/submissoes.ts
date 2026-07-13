@@ -42,6 +42,19 @@ export async function salvarRascunho(entrada: {
   const perfil = await exigirUsuario();
   const supabase = await criarClienteServidor();
 
+  // Vínculo a projeto: um usuário comum só pode preencher projetos da própria
+  // secretaria (o admin, qualquer um). Impede forjar o projeto_id de outra.
+  if (entrada.projetoId && perfil.role !== 'admin') {
+    const { data: proj } = await supabase
+      .from('projetos')
+      .select('secretaria_id')
+      .eq('id', entrada.projetoId)
+      .maybeSingle();
+    if (!proj || proj.secretaria_id !== perfil.secretaria_id) {
+      return { ok: false, erro: 'Você não tem acesso a este projeto.' };
+    }
+  }
+
   const schema = await carregarSchema(entrada.formVersionId);
   if (!schema) return { ok: false, erro: 'Versão de formulário não encontrada ou não publicada.' };
 
