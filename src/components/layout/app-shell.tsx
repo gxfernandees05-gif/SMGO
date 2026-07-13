@@ -36,7 +36,7 @@ export function AppShell({ perfil, children }: { perfil: Perfil; children: React
 
   return (
     <div className="flex min-h-screen">
-      <aside className="bg-card hidden w-60 shrink-0 border-r lg:block">
+      <aside className="hidden w-60 shrink-0 lg:block">
         <div className="sticky top-0 h-screen">
           <BarraLateral perfil={perfil} />
         </div>

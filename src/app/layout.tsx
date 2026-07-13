@@ -21,9 +21,9 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    // `dark` já no HTML e suppressHydrationWarning: o next-themes ajusta a
-    // classe antes da hidratação, e o React reclamaria da divergência.
-    <html lang="pt-BR" className={`${inter.variable} dark h-full`} suppressHydrationWarning>
+    // Tema claro institucional (padrão SOMAR). suppressHydrationWarning porque
+    // o next-themes pode ajustar a classe antes da hidratação.
+    <html lang="pt-BR" className={`${inter.variable} h-full`} suppressHydrationWarning>
       <body className="bg-background text-foreground min-h-full font-sans antialiased">
         <Providers>{children}</Providers>
       </body>

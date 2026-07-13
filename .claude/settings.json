@@ -143,7 +143,13 @@
       "Skill(artifact-design)",
       "Skill(artifact-design:*)",
       "Bash(git commit -q -m 'Coletas: janela de preenchimento por data \\(tabela + admin\\) *)",
-      "Bash(git commit -q -m 'Area da secretaria: home com coletas abertas + preenchimento guiado \\(wizard\\) *)"
+      "Bash(git commit -q -m 'Area da secretaria: home com coletas abertas + preenchimento guiado \\(wizard\\) *)",
+      "WebFetch(domain:somar.rj.gov.br)",
+      "Bash(curl -sL -A Mozilla/5.0 -m 30 https://somar.rj.gov.br/_nuxt/entry._cl16lIm.css)",
+      "Bash(grep -oiE \"\\\\-\\\\-[a-z0-9-]+:\\\\s*#[0-9a-f]{3,8}\")",
+      "Bash(git commit -q -m 'Tema: paleta institucional SOMAR RJ \\(vermelho-vinho + dourado\\) no modo escuro *)",
+      "Bash(grep -iE \"\\\\.\\(tsx|ts\\)$\")",
+      "Bash(git commit -q -m 'UI: tema claro institucional + sidebar vermelha SOMAR *)"
     ],
     "additionalDirectories": [
       "c:\\Users\\gxfer\\SMGO\\src\\lib"
