@@ -150,7 +150,9 @@
       "Bash(git commit -q -m 'Tema: paleta institucional SOMAR RJ \\(vermelho-vinho + dourado\\) no modo escuro *)",
       "Bash(grep -iE \"\\\\.\\(tsx|ts\\)$\")",
       "Bash(git commit -q -m 'UI: tema claro institucional + sidebar vermelha SOMAR *)",
-      "Bash(git commit -q -m 'UI: remove textura da sidebar e troca vermelho da marca para #d40416 *)"
+      "Bash(git commit -q -m 'UI: remove textura da sidebar e troca vermelho da marca para #d40416 *)",
+      "Bash(file \"C:/Users/gxfer/SMGO/logo/\"*)",
+      "Bash(git commit -q -m 'Sidebar: logo oficial SMGO/Marica em placa branca sobre o vermelho *)"
     ],
     "additionalDirectories": [
       "c:\\Users\\gxfer\\SMGO\\src\\lib"

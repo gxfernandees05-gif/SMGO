@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import { usePathname } from 'next/navigation';
-import { HardHat } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { NAVEGACAO_ADMIN, NAVEGACAO_USUARIO, rotaAtiva } from './navegacao';
 import type { Perfil } from '@/lib/auth';
@@ -18,17 +18,17 @@ export function BarraLateral({ perfil, aoNavegar }: { perfil: Perfil; aoNavegar?
     >
       <Link
         href={perfil.role === 'admin' ? '/admin' : '/formularios'}
-        className="relative flex items-center gap-2.5 px-1"
+        className="relative block overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-black/10 transition-shadow hover:shadow-md"
+        aria-label="SMGO — Secretaria de Grandes Obras · Prefeitura de Maricá"
       >
-        <div className="flex size-9 items-center justify-center rounded-lg bg-white/15 ring-1 ring-white/25">
-          <HardHat className="size-5" />
-        </div>
-        <div className="leading-tight">
-          <p className="text-[15px] font-bold tracking-wide">SMGO</p>
-          <p className="text-[10px] font-medium tracking-wide text-white/70 uppercase">
-            Grandes Obras
-          </p>
-        </div>
+        <Image
+          src="/logo-smgo.jpg"
+          alt="SMGO — Secretaria de Grandes Obras, Prefeitura de Maricá"
+          width={612}
+          height={408}
+          priority
+          className="h-auto w-full"
+        />
       </Link>
 
       <div className="relative flex flex-col gap-5">
