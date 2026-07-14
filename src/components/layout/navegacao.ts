@@ -30,6 +30,10 @@ export type GrupoNavegacao = {
 
 export const NAVEGACAO_USUARIO: GrupoNavegacao[] = [
   {
+    rotulo: 'Visão geral',
+    itens: [{ titulo: 'Dashboard', href: '/dashboard', icone: LayoutDashboard, exato: true }],
+  },
+  {
     rotulo: 'Formulários',
     itens: [
       { titulo: 'Preencher', href: '/formularios', icone: ClipboardList, exato: true },

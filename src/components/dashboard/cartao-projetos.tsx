@@ -44,6 +44,7 @@ export function CartaoProjetos({
   detalhe,
   projetos,
   vazio,
+  baseHref = '/admin/projetos',
 }: {
   rotulo: string;
   valor: string | number;
@@ -53,6 +54,8 @@ export function CartaoProjetos({
   detalhe?: string;
   projetos: ProjetoDrill[];
   vazio: string;
+  /** Base do link de cada projeto no detalhe (ex.: /admin/projetos ou /projetos). */
+  baseHref?: string;
 }) {
   return (
     <Card>
@@ -97,7 +100,7 @@ export function CartaoProjetos({
                 {projetos.map((p) => (
                   <li key={p.id}>
                     <Link
-                      href={`/admin/projetos/${p.id}`}
+                      href={`${baseHref}/${p.id}`}
                       className="hover:bg-accent/40 -mx-2 flex items-center gap-3 rounded-md px-2 py-2.5"
                     >
                       <div className="min-w-0 flex-1">
