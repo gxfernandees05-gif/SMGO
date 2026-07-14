@@ -1,7 +1,7 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import Link from 'next/link';
-import type { LucideIcon } from 'lucide-react';
 import { ArrowUpRight } from 'lucide-react';
 
 import { Card, CardContent } from '@/components/ui/card';
@@ -39,7 +39,7 @@ export type ProjetoDrill = {
 export function CartaoProjetos({
   rotulo,
   valor,
-  icone: Icone,
+  icone,
   tom = 'neutro',
   detalhe,
   projetos,
@@ -47,7 +47,8 @@ export function CartaoProjetos({
 }: {
   rotulo: string;
   valor: string | number;
-  icone: LucideIcon;
+  /** Ícone já renderizado (ReactNode) — não passar o componente (função). */
+  icone: ReactNode;
   tom?: TomMetrica;
   detalhe?: string;
   projetos: ProjetoDrill[];
@@ -74,7 +75,7 @@ export function CartaoProjetos({
                   TONS[tom],
                 )}
               >
-                <Icone className="size-4" />
+                {icone}
               </button>
             }
           />

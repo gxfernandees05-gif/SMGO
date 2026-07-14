@@ -178,7 +178,7 @@ export default async function PaginaDashboard() {
         <CartaoProjetos
           rotulo="Projetos ativos"
           valor={formatarNumero(projetos.length)}
-          icone={FolderKanban}
+          icone={<FolderKanban className="size-4" />}
           projetos={drillAtivos}
           vazio="Nenhum projeto ativo cadastrado."
         />
@@ -200,7 +200,7 @@ export default async function PaginaDashboard() {
         <CartaoProjetos
           rotulo="Em planejamento"
           valor={formatarNumero(drillPlanejamento.length)}
-          icone={ClipboardList}
+          icone={<ClipboardList className="size-4" />}
           tom="info"
           projetos={drillPlanejamento}
           vazio="Nenhum projeto em planejamento."
@@ -208,7 +208,7 @@ export default async function PaginaDashboard() {
         <CartaoProjetos
           rotulo="Em licitação"
           valor={formatarNumero(drillLicitacao.length)}
-          icone={Gavel}
+          icone={<Gavel className="size-4" />}
           tom="neutro"
           projetos={drillLicitacao}
           vazio="Nenhum projeto em licitação."
@@ -216,7 +216,7 @@ export default async function PaginaDashboard() {
         <CartaoProjetos
           rotulo="Em execução"
           valor={formatarNumero(drillExecucao.length)}
-          icone={HardHat}
+          icone={<HardHat className="size-4" />}
           tom="atencao"
           projetos={drillExecucao}
           vazio="Nenhuma obra em execução."
@@ -224,7 +224,7 @@ export default async function PaginaDashboard() {
         <CartaoProjetos
           rotulo="Concluídos"
           valor={formatarNumero(drillConcluidos.length)}
-          icone={CheckCircle2}
+          icone={<CheckCircle2 className="size-4" />}
           tom="positivo"
           projetos={drillConcluidos}
           vazio="Nenhum projeto concluído."
@@ -237,7 +237,7 @@ export default async function PaginaDashboard() {
         <CartaoProjetos
           rotulo="Projetos atrasados"
           valor={formatarNumero(drillAtrasados.length)}
-          icone={CalendarClock}
+          icone={<CalendarClock className="size-4" />}
           tom="critico"
           projetos={drillAtrasados}
           vazio="Não há projetos atrasados."
@@ -245,7 +245,7 @@ export default async function PaginaDashboard() {
         <CartaoProjetos
           rotulo="Risco alto"
           valor={formatarNumero(drillRiscoAlto.length)}
-          icone={AlertTriangle}
+          icone={<AlertTriangle className="size-4" />}
           tom="critico"
           projetos={drillRiscoAlto}
           vazio="Nenhum projeto com risco alto."
@@ -253,7 +253,7 @@ export default async function PaginaDashboard() {
         <CartaoProjetos
           rotulo="Sem atualização"
           valor={formatarNumero(drillSemAtualizacao.length)}
-          icone={Clock}
+          icone={<Clock className="size-4" />}
           tom="atencao"
           detalhe="Há mais de 30 dias"
           projetos={drillSemAtualizacao}
