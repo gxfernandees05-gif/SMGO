@@ -16,6 +16,7 @@ import {
 
 import { CabecalhoPagina } from '@/components/comum/cabecalho-pagina';
 import { CartaoMetrica } from '@/components/comum/cartao-metrica';
+import { CartaoProjetos, type ProjetoDrill } from '@/components/dashboard/cartao-projetos';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
@@ -29,9 +30,31 @@ import {
 } from '@/components/graficos/graficos-dashboard';
 import { MapaProjetosLazy } from '@/components/mapa/mapa-projetos-lazy';
 import { criarClienteServidor } from '@/lib/supabase/server';
-import { formatarMoedaCompacta, formatarNumero, formatarPercentual } from '@/lib/formatadores';
+import {
+  formatarMoedaCompacta,
+  formatarNumero,
+  formatarPercentual,
+  rotuloSecretaria,
+} from '@/lib/formatadores';
 
 export const metadata = { title: 'Dashboard' };
+
+const ROTULO_FASE: Record<string, string> = {
+  planejamento: 'Planejamento',
+  licitacao: 'Licitação',
+  execucao: 'Execução',
+  concluido: 'Concluído',
+  paralisado: 'Paralisado',
+  cancelado: 'Cancelado',
+};
+
+function SecaoTitulo({ children }: { children: React.ReactNode }) {
+  return (
+    <h2 className="text-muted-foreground mt-6 mb-2 text-xs font-semibold tracking-wide uppercase">
+      {children}
+    </h2>
+  );
+}
 
 // Dados operacionais mudam a cada envio de formulário; revalidação curta
 // mantém o painel atual sem consultar o banco a cada navegação.
@@ -40,7 +63,7 @@ export const revalidate = 60;
 export default async function PaginaDashboard() {
   const supabase = await criarClienteServidor();
 
-  const [resumo, porFase, porSecretaria, porRisco, porBairro, evolucao, rankingSecretarias, rankingEmpresas, mapa] =
+  const [resumo, porFase, porSecretaria, porRisco, porBairro, evolucao, rankingSecretarias, rankingEmpresas, mapa, listagem] =
     await Promise.all([
       supabase.from('vw_dashboard_resumo').select('*').single(),
       supabase.from('vw_projetos_por_fase').select('*'),
@@ -51,9 +74,44 @@ export default async function PaginaDashboard() {
       supabase.from('vw_ranking_secretarias').select('*').limit(8),
       supabase.from('vw_ranking_empresas').select('*').limit(5),
       supabase.from('vw_projetos_mapa').select('*'),
+      supabase
+        .from('vw_projetos_listagem')
+        .select(
+          'id, codigo, nome, fase, secretaria_sigla, secretaria_nome, dias_atraso, risco, ultima_atualizacao',
+        )
+        .order('dias_atraso', { ascending: false }),
     ]);
 
   const r = resumo.data;
+
+  // Listas para o drill-down dos cards (clicar no ícone abre o detalhe).
+  const projetos = (listagem.data ?? []).filter((p) => p.id);
+  const agora = Date.now();
+  const diasDesde = (d: string | null) =>
+    d ? Math.floor((agora - new Date(d).getTime()) / 86_400_000) : 0;
+  const cartao = (p: (typeof projetos)[number], extra?: string): ProjetoDrill => ({
+    id: p.id as string,
+    codigo: p.codigo,
+    nome: p.nome,
+    secretaria: rotuloSecretaria(p.secretaria_sigla, p.secretaria_nome),
+    extra,
+  });
+
+  const porFaseLista = (fase: string) =>
+    projetos.filter((p) => p.fase === fase).map((p) => cartao(p, ROTULO_FASE[fase] ?? fase));
+
+  const drillAtivos = projetos.map((p) => cartao(p, ROTULO_FASE[p.fase ?? ''] ?? p.fase ?? undefined));
+  const drillPlanejamento = porFaseLista('planejamento');
+  const drillLicitacao = porFaseLista('licitacao');
+  const drillExecucao = porFaseLista('execucao');
+  const drillConcluidos = porFaseLista('concluido');
+  const drillAtrasados = projetos
+    .filter((p) => (p.dias_atraso ?? 0) > 0)
+    .map((p) => cartao(p, `${p.dias_atraso} dia(s) de atraso`));
+  const drillRiscoAlto = projetos.filter((p) => p.risco === 'alto').map((p) => cartao(p, 'Risco alto'));
+  const drillSemAtualizacao = projetos
+    .filter((p) => diasDesde(p.ultima_atualizacao) >= 30)
+    .map((p) => cartao(p, `Sem atualização há ${diasDesde(p.ultima_atualizacao)} dias`));
 
   // As colunas de uma view são sempre nullable para o planner do Postgres.
   // Normalizamos aqui, na fronteira, em vez de espalhar `?? 0` pelos gráficos.
@@ -107,7 +165,8 @@ export default async function PaginaDashboard() {
         }
       />
 
-      {/* Cards principais */}
+      {/* Visão geral */}
+      <SecaoTitulo>Visão geral</SecaoTitulo>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <CartaoMetrica
           rotulo="Formulários enviados"
@@ -116,10 +175,12 @@ export default async function PaginaDashboard() {
           tom="info"
           detalhe={`${formatarNumero(r?.total_rascunhos ?? 0)} em rascunho`}
         />
-        <CartaoMetrica
+        <CartaoProjetos
           rotulo="Projetos ativos"
-          valor={formatarNumero(r?.total_projetos ?? 0)}
+          valor={formatarNumero(projetos.length)}
           icone={FolderKanban}
+          projetos={drillAtivos}
+          vazio="Nenhum projeto ativo cadastrado."
         />
         <CartaoMetrica
           rotulo="Secretarias envolvidas"
@@ -133,54 +194,70 @@ export default async function PaginaDashboard() {
         />
       </div>
 
-      {/* Fases */}
-      <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <CartaoMetrica
+      {/* Projetos por fase */}
+      <SecaoTitulo>Projetos por fase</SecaoTitulo>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <CartaoProjetos
           rotulo="Em planejamento"
-          valor={formatarNumero(r?.em_planejamento ?? 0)}
+          valor={formatarNumero(drillPlanejamento.length)}
           icone={ClipboardList}
           tom="info"
+          projetos={drillPlanejamento}
+          vazio="Nenhum projeto em planejamento."
         />
-        <CartaoMetrica
+        <CartaoProjetos
           rotulo="Em licitação"
-          valor={formatarNumero(r?.em_licitacao ?? 0)}
+          valor={formatarNumero(drillLicitacao.length)}
           icone={Gavel}
           tom="neutro"
+          projetos={drillLicitacao}
+          vazio="Nenhum projeto em licitação."
         />
-        <CartaoMetrica
+        <CartaoProjetos
           rotulo="Em execução"
-          valor={formatarNumero(r?.em_execucao ?? 0)}
+          valor={formatarNumero(drillExecucao.length)}
           icone={HardHat}
           tom="atencao"
+          projetos={drillExecucao}
+          vazio="Nenhuma obra em execução."
         />
-        <CartaoMetrica
+        <CartaoProjetos
           rotulo="Concluídos"
-          valor={formatarNumero(r?.concluidos ?? 0)}
+          valor={formatarNumero(drillConcluidos.length)}
           icone={CheckCircle2}
           tom="positivo"
+          projetos={drillConcluidos}
+          vazio="Nenhum projeto concluído."
         />
       </div>
 
-      {/* Alertas */}
-      <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <CartaoMetrica
+      {/* Alertas e qualidade */}
+      <SecaoTitulo>Alertas e qualidade</SecaoTitulo>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <CartaoProjetos
           rotulo="Projetos atrasados"
-          valor={formatarNumero(r?.atrasados ?? 0)}
+          valor={formatarNumero(drillAtrasados.length)}
           icone={CalendarClock}
           tom="critico"
+          projetos={drillAtrasados}
+          vazio="Não há projetos atrasados."
         />
-        <CartaoMetrica
+        <CartaoProjetos
           rotulo="Risco alto"
-          valor={formatarNumero(r?.risco_alto ?? 0)}
+          valor={formatarNumero(drillRiscoAlto.length)}
           icone={AlertTriangle}
           tom="critico"
+          projetos={drillRiscoAlto}
+          vazio="Nenhum projeto com risco alto."
         />
-        <CartaoMetrica
+        <CartaoProjetos
           rotulo="Sem atualização"
-          valor={formatarNumero(r?.sem_atualizacao ?? 0)}
+          valor={formatarNumero(drillSemAtualizacao.length)}
           icone={Clock}
           tom="atencao"
           detalhe="Há mais de 30 dias"
+          projetos={drillSemAtualizacao}
+          vazio="Todos os projetos foram atualizados recentemente."
         />
         <CartaoMetrica
           rotulo="Preenchimento médio"
@@ -191,7 +268,8 @@ export default async function PaginaDashboard() {
       </div>
 
       {/* Financeiro + execução */}
-      <div className="mt-3 grid gap-3 lg:grid-cols-3">
+      <SecaoTitulo>Financeiro e execução</SecaoTitulo>
+      <div className="grid gap-3 lg:grid-cols-3">
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium">Valores do portfólio</CardTitle>
@@ -247,7 +325,8 @@ export default async function PaginaDashboard() {
       </div>
 
       {/* Gráficos */}
-      <div className="mt-3 grid gap-3 lg:grid-cols-2">
+      <SecaoTitulo>Análises</SecaoTitulo>
+      <div className="grid gap-3 lg:grid-cols-2">
         <GraficoEvolucao dados={dadosEvolucao} />
         <GraficoPorFase dados={dadosFase} />
         <GraficoPorSecretaria dados={dadosSecretaria} />
