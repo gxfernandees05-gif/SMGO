@@ -72,6 +72,7 @@ export function MapaProjetos({
   const [fasesAtivas, setFasesAtivas] = useState<Set<string>>(() => new Set(ORDEM_FASE));
   const [secretaria, setSecretaria] = useState('todas');
   const [risco, setRisco] = useState('todos');
+  const [base, setBase] = useState<'ruas' | 'satelite'>('ruas');
 
   const filtrados = useMemo(
     () =>
@@ -169,6 +170,32 @@ export function MapaProjetos({
           </select>
         )}
 
+        {/* Mapa / Satélite */}
+        <div className="border-input flex overflow-hidden rounded-md border text-xs">
+          <button
+            type="button"
+            onClick={() => setBase('ruas')}
+            aria-pressed={base === 'ruas'}
+            className={`px-2.5 py-1 font-medium transition ${
+              base === 'ruas' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'
+            }`}
+          >
+            Mapa
+          </button>
+          <button
+            type="button"
+            onClick={() => setBase('satelite')}
+            aria-pressed={base === 'satelite'}
+            className={`px-2.5 py-1 font-medium transition ${
+              base === 'satelite'
+                ? 'bg-primary text-primary-foreground'
+                : 'text-muted-foreground hover:bg-muted'
+            }`}
+          >
+            Satélite
+          </button>
+        </div>
+
         <Button
           variant="outline"
           size="sm"
@@ -182,12 +209,29 @@ export function MapaProjetos({
       </div>
 
       <MapContainer center={centro} zoom={comCoordenadas.length ? 12 : 10} style={{ height: altura }}>
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
-          url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-          subdomains="abcd"
-          maxZoom={20}
-        />
+        {base === 'satelite' ? (
+          <>
+            <TileLayer
+              key="satelite"
+              attribution="Tiles &copy; Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community"
+              url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+              maxZoom={19}
+            />
+            <TileLayer
+              key="satelite-rotulos"
+              url="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"
+              maxZoom={19}
+            />
+          </>
+        ) : (
+          <TileLayer
+            key="ruas"
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+            url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
+            subdomains="abcd"
+            maxZoom={20}
+          />
+        )}
 
         {filtrados.map((p) => (
           <Marker key={p.id} position={[p.latitude, p.longitude]} icon={iconePorFase(p.fase)}>
