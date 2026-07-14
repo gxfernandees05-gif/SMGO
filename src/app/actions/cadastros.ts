@@ -2,8 +2,8 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { criarClienteServidor } from '@/lib/supabase/server';
-import { exigirAdmin } from '@/lib/auth';
+import { criarClienteServidor, criarClienteAdmin } from '@/lib/supabase/server';
+import { exigirAdmin, exigirUsuario } from '@/lib/auth';
 import { apenasDigitos, cnpjValido } from '@/lib/validadores';
 import type { ResultadoAcao } from '@/app/actions/submissoes';
 
@@ -51,9 +51,20 @@ const empresaSchema = z.object({
   ativo: z.boolean().default(true),
 });
 
+/** Cadastro enxuto de empresa a partir do formulário (razão social, fantasia, CNPJ). */
+const registroEmpresaSchema = z.object({
+  razao_social: z.string().trim().min(1, 'Informe a razão social.'),
+  nome_fantasia: textoOpcional,
+  cnpj: z
+    .string()
+    .transform((v) => apenasDigitos(v))
+    .refine((v) => cnpjValido(v), 'CNPJ inválido.'),
+});
+
 export type EntradaSecretaria = z.input<typeof secretariaSchema>;
 export type EntradaDepartamento = z.input<typeof departamentoSchema>;
 export type EntradaEmpresa = z.input<typeof empresaSchema>;
+export type EntradaRegistroEmpresa = z.input<typeof registroEmpresaSchema>;
 
 function erroValidacao(error: z.ZodError): ResultadoAcao<never> {
   const camposComErro: Record<string, string> = {};
@@ -223,6 +234,63 @@ export async function alternarAtivoDepartamento(id: string, ativo: boolean): Pro
 // =============================================================================
 // Empresas
 // =============================================================================
+
+/**
+ * Cadastra (ou reaproveita) uma empresa a partir do formulário. Disponível a
+ * qualquer usuário autenticado — o insert é feito pelo cliente admin, após
+ * validação. Unifica por CNPJ: se já existir, devolve a existente em vez de
+ * duplicar. Assim o vínculo do formulário aponta sempre para o mesmo cadastro.
+ */
+export async function registrarEmpresa(
+  entrada: EntradaRegistroEmpresa,
+): Promise<ResultadoAcao<{ id: string; razao_social: string }>> {
+  await exigirUsuario();
+  const parsed = registroEmpresaSchema.safeParse(entrada);
+  if (!parsed.success) return erroValidacao(parsed.error);
+
+  const admin = criarClienteAdmin();
+
+  const { data: existente } = await admin
+    .from('empresas')
+    .select('id, razao_social')
+    .eq('cnpj', parsed.data.cnpj)
+    .maybeSingle();
+  if (existente) return { ok: true, dados: existente };
+
+  const { data, error } = await admin
+    .from('empresas')
+    .insert({
+      razao_social: parsed.data.razao_social,
+      nome_fantasia: parsed.data.nome_fantasia,
+      cnpj: parsed.data.cnpj,
+    })
+    .select('id, razao_social')
+    .single();
+
+  if (error) {
+    if (error.code === '23505') {
+      const { data: dup } = await admin
+        .from('empresas')
+        .select('id, razao_social')
+        .eq('cnpj', parsed.data.cnpj)
+        .maybeSingle();
+      if (dup) return { ok: true, dados: dup };
+    }
+    return { ok: false, erro: error.message };
+  }
+
+  const supabase = await criarClienteServidor();
+  await supabase.rpc('registrar_auditoria', {
+    p_acao: 'criacao',
+    p_entidade: 'empresas',
+    p_entidade_id: data.id,
+    p_descricao: `Empresa "${data.razao_social}" cadastrada pelo formulário.`,
+  });
+
+  revalidatePath('/admin/empresas');
+  return { ok: true, dados: data };
+}
+
 export async function criarEmpresa(entrada: EntradaEmpresa): Promise<ResultadoAcao<{ id: string }>> {
   await exigirAdmin();
   const parsed = empresaSchema.safeParse(entrada);

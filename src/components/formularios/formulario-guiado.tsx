@@ -223,6 +223,7 @@ export function FormularioGuiado({
                 caminhoBase={submissionId}
                 opcoesExternas={opcoesExternas}
                 desabilitado={Boolean(secretariaTravada) && campo.config.fonte === 'secretarias'}
+                permitirCriarEmpresa
               />
             ))}
           </div>

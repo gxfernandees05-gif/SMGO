@@ -17,6 +17,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { useOpcoesDinamicas } from '@/hooks/use-opcoes-dinamicas';
+import { CriarEmpresaDialog } from './criar-empresa-dialog';
 import { formatarCnpj, formatarTelefone } from '@/lib/validadores';
 import { parseMoedaBR, formatarMoedaEntrada } from '@/lib/formatadores';
 import { chaveTextoLivre, type CampoFormulario, type Coordenadas, type ArquivoAnexado } from '@/lib/formularios/tipos';
@@ -36,6 +37,8 @@ type Props = {
    * Quando ausente, o campo busca sozinho (fluxo autenticado).
    */
   opcoesExternas?: Record<string, Array<{ valor: string; rotulo: string }>>;
+  /** Permite cadastrar uma nova empresa direto do campo (fonte: empresas). */
+  permitirCriarEmpresa?: boolean;
 };
 
 const CLASSES_LARGURA: Record<CampoFormulario['largura'], string> = {
@@ -125,9 +128,19 @@ function MensagemErro({ erro }: { erro: unknown }) {
   return <p className="text-destructive text-xs">{mensagem}</p>;
 }
 
-export function CampoDinamico({ campo, control, errors, desabilitado, caminhoBase, opcoesExternas }: Props) {
+export function CampoDinamico({
+  campo,
+  control,
+  errors,
+  desabilitado,
+  caminhoBase,
+  opcoesExternas,
+  permitirCriarEmpresa,
+}: Props) {
   const erro = errors[campo.chave];
   const opcaoLivre = campo.opcoes.find((o) => o.permite_texto_livre);
+  const podeCriarEmpresa =
+    Boolean(permitirCriarEmpresa) && campo.config.fonte === 'empresas' && !desabilitado;
 
   // No fluxo público as opções já vieram prontas; não há query a fazer.
   const externas = campo.config.fonte ? opcoesExternas?.[campo.config.fonte] : undefined;
@@ -287,23 +300,27 @@ export function CampoDinamico({ campo, control, errors, desabilitado, caminhoBas
               if (carregandoOpcoes) return <Skeleton className="h-9 w-full" />;
 
               return (
-                <Select
-                  disabled={desabilitado}
-                  value={(field.value as string) || undefined}
-                  onValueChange={field.onChange}
-                >
-                  <SelectTrigger id={campo.chave} className="w-full" aria-invalid={Boolean(erro)}>
-                    {/* `opcoes` resolve o rótulo: sem isso o uuid apareceria cru. */}
-                    <SelectValue placeholder={campo.placeholder ?? 'Selecione…'} opcoes={opcoes} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {opcoes.map((o) => (
-                      <SelectItem key={o.valor} value={o.valor}>
-                        {o.rotulo}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <div>
+                  <Select
+                    disabled={desabilitado}
+                    value={(field.value as string) || undefined}
+                    onValueChange={field.onChange}
+                  >
+                    <SelectTrigger id={campo.chave} className="w-full" aria-invalid={Boolean(erro)}>
+                      {/* `opcoes` resolve o rótulo: sem isso o uuid apareceria cru. */}
+                      <SelectValue placeholder={campo.placeholder ?? 'Selecione…'} opcoes={opcoes} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {opcoes.map((o) => (
+                        <SelectItem key={o.valor} value={o.valor}>
+                          {o.rotulo}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+
+                  {podeCriarEmpresa && <CriarEmpresaDialog onCriada={(id) => field.onChange(id)} />}
+                </div>
               );
             }
 
