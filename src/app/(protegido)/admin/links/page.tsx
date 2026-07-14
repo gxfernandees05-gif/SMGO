@@ -4,6 +4,7 @@ import { CabecalhoPagina } from '@/components/comum/cabecalho-pagina';
 import { EstadoVazio } from '@/components/comum/estado-vazio';
 import { criarClienteServidor } from '@/lib/supabase/server';
 import { siteUrl } from '@/lib/env';
+import { rotuloSecretaria } from '@/lib/formatadores';
 import { DialogoNovoLink } from './dialogo-novo-link';
 import { TabelaLinks } from './tabela-links';
 
@@ -68,7 +69,9 @@ export default async function PaginaLinks() {
             usos: l.usos,
             created_at: l.created_at,
             form_nome: l.forms?.nome ?? '—',
-            secretaria_sigla: l.secretarias?.sigla ?? '—',
+            secretaria_sigla: l.secretarias
+              ? rotuloSecretaria(l.secretarias.sigla, l.secretarias.nome)
+              : '—',
             envios: enviosPorLink.get(l.id) ?? 0,
           }))}
           baseUrl={siteUrl}

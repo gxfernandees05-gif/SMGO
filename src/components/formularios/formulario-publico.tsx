@@ -177,7 +177,9 @@ export function FormularioPublico({ token, dados }: { token: string; dados: Dado
         )}
 
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Badge variant="secondary">{dados.secretaria.sigla}</Badge>
+          <Badge variant="secondary">
+            {dados.secretaria.sigla} — {dados.secretaria.nome}
+          </Badge>
           <Badge variant="outline" className="text-xs">
             versão {dados.versao}
           </Badge>

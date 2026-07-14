@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { criarClienteServidor } from '@/lib/supabase/server';
 import { sanitizarTermoBusca } from '@/lib/busca';
 import { exigirAdmin } from '@/lib/auth';
-import { formatarDataHora, rotular } from '@/lib/formatadores';
+import { formatarDataHora, rotular, rotuloSecretaria } from '@/lib/formatadores';
 import { cn } from '@/lib/utils';
 import { DialogoUsuario } from './dialogo-usuario';
 import { LinhaAcoesUsuario } from './linha-acoes';
@@ -116,7 +116,11 @@ export default async function PaginaUsuarios({ searchParams }: { searchParams: P
                   </TableCell>
 
                   <TableCell className="text-sm">
-                    {u.secretarias?.sigla ?? <span className="text-muted-foreground">—</span>}
+                    {u.secretarias ? (
+                      rotuloSecretaria(u.secretarias.sigla, u.secretarias.nome)
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
                   </TableCell>
 
                   <TableCell>

@@ -142,3 +142,17 @@ export function rotular(valor: string | null | undefined): string {
   if (!valor) return '—';
   return ROTULOS[valor] ?? valor;
 }
+
+/**
+ * Rótulo padrão de secretaria: "SIGLA — Nome completo".
+ * Evita exibir a sigla sozinha (ex.: "SME") em qualquer lugar do sistema.
+ */
+export function rotuloSecretaria(
+  sigla: string | null | undefined,
+  nome: string | null | undefined,
+): string {
+  const s = (sigla ?? '').trim();
+  const n = (nome ?? '').trim();
+  if (s && n) return `${s} — ${n}`;
+  return s || n || '—';
+}

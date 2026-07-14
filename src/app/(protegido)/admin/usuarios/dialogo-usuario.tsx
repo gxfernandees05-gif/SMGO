@@ -161,7 +161,7 @@ export function DialogoUsuario({ secretarias, usuario, trigger, open, onOpenChan
                 <SelectValue
                   opcoes={[
                     { valor: SEM_VINCULO, rotulo: 'Nenhuma' },
-                    ...secretarias.map((s) => ({ valor: s.id, rotulo: s.sigla })),
+                    ...secretarias.map((s) => ({ valor: s.id, rotulo: `${s.sigla} — ${s.nome}` })),
                   ]}
                 />
               </SelectTrigger>
@@ -169,7 +169,7 @@ export function DialogoUsuario({ secretarias, usuario, trigger, open, onOpenChan
                 <SelectItem value={SEM_VINCULO}>Nenhuma</SelectItem>
                 {secretarias.map((s) => (
                   <SelectItem key={s.id} value={s.id}>
-                    {s.sigla}
+                    {s.sigla} — {s.nome}
                   </SelectItem>
                 ))}
               </SelectContent>

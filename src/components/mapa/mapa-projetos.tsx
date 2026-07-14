@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { MapContainer, Marker, Popup, TileLayer } from 'react-leaflet';
 import { iconePorFase, CORES_FASE } from '@/lib/mapa/icones';
-import { formatarPercentual, formatarRelativo, rotular } from '@/lib/formatadores';
+import { formatarPercentual, formatarRelativo, rotular, rotuloSecretaria } from '@/lib/formatadores';
 import 'leaflet/dist/leaflet.css';
 
 /** Espelha `vw_projetos_mapa`. Colunas de view são sempre nullable no planner. */
@@ -63,7 +63,9 @@ export function MapaProjetos({
                 <dl className="space-y-0.5 text-xs">
                   <div className="flex justify-between gap-3">
                     <dt className="text-neutral-500">Secretaria</dt>
-                    <dd className="text-right font-medium">{p.secretaria_sigla ?? '—'}</dd>
+                    <dd className="text-right font-medium">
+                      {rotuloSecretaria(p.secretaria_sigla, p.secretaria_nome)}
+                    </dd>
                   </div>
                   <div className="flex justify-between gap-3">
                     <dt className="text-neutral-500">Fase</dt>

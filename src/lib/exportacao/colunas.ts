@@ -5,6 +5,7 @@ import {
   formatarMoeda,
   formatarPercentual,
   rotular,
+  rotuloSecretaria,
 } from '@/lib/formatadores';
 
 export type LinhaProjeto = ViewRow<'vw_projetos_listagem'>;
@@ -95,7 +96,11 @@ export const COLUNAS_SUBMISSOES: Coluna<LinhaSubmissao>[] = [
   { chave: 'autor_email', rotulo: 'E-mail do autor', acessor: (s) => texto(s.autor_email) },
   { chave: 'projeto_codigo', rotulo: 'Código do projeto', acessor: (s) => texto(s.projeto_codigo) },
   { chave: 'projeto_nome', rotulo: 'Projeto', acessor: (s) => texto(s.projeto_nome) },
-  { chave: 'secretaria_sigla', rotulo: 'Secretaria', acessor: (s) => texto(s.secretaria_sigla) },
+  {
+    chave: 'secretaria_sigla',
+    rotulo: 'Secretaria',
+    acessor: (s) => (s.secretaria_sigla ? rotuloSecretaria(s.secretaria_sigla, s.secretaria_nome) : ''),
+  },
   {
     chave: 'submitted_at',
     rotulo: 'Enviado em',

@@ -37,6 +37,7 @@ import {
   formatarPercentual,
   formatarRelativo,
   rotular,
+  rotuloSecretaria,
 } from '@/lib/formatadores';
 import { Comentarios } from '@/components/projetos/comentarios';
 import { RespostasFormulario } from '@/components/projetos/respostas-formulario';
@@ -171,7 +172,7 @@ export default async function PaginaDetalheProjeto({ params }: Props) {
               <Dado rotulo="Secretaria">
                 <span className="flex items-center gap-1.5">
                   <Landmark className="text-muted-foreground size-3.5" />
-                  {projeto.secretarias?.sigla ?? '—'}
+                  {rotuloSecretaria(projeto.secretarias?.sigla, projeto.secretarias?.nome)}
                 </span>
               </Dado>
 

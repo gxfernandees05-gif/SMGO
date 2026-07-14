@@ -13,7 +13,12 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { criarClienteServidor } from '@/lib/supabase/server';
-import { formatarMoedaCompacta, formatarPercentual, formatarRelativo } from '@/lib/formatadores';
+import {
+  formatarMoedaCompacta,
+  formatarPercentual,
+  formatarRelativo,
+  rotuloSecretaria,
+} from '@/lib/formatadores';
 import { sanitizarTermoBusca } from '@/lib/busca';
 import { comoAno, comoFase, comoRisco } from '@/lib/enums';
 
@@ -153,7 +158,7 @@ async function TabelaProjetos({ searchParams }: { searchParams: Busca }) {
                   </TableCell>
 
                   <TableCell className="text-muted-foreground text-xs">
-                    {p.secretaria_sigla ?? '—'}
+                    {rotuloSecretaria(p.secretaria_sigla, p.secretaria_nome)}
                   </TableCell>
 
                   <TableCell>
@@ -254,7 +259,10 @@ export default async function PaginaProjetos({ searchParams }: { searchParams: B
 
       <Suspense fallback={<Skeleton className="mb-4 h-24 w-full" />}>
         <FiltrosProjetos
-          secretarias={(secretarias.data ?? []).map((s) => ({ valor: s.id, rotulo: s.sigla }))}
+          secretarias={(secretarias.data ?? []).map((s) => ({
+            valor: s.id,
+            rotulo: rotuloSecretaria(s.sigla, s.nome),
+          }))}
           empresas={(empresas.data ?? []).map((e) => ({ valor: e.id, rotulo: e.razao_social }))}
           bairros={(bairros.data ?? []).map((b) => ({ valor: b.id, rotulo: b.nome }))}
           anos={anos}

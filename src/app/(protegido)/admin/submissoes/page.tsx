@@ -12,7 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { criarClienteServidor } from '@/lib/supabase/server';
 import { BotaoExportar } from '@/components/comum/botao-exportar';
-import { formatarDataHora } from '@/lib/formatadores';
+import { formatarDataHora, rotuloSecretaria } from '@/lib/formatadores';
 import { AcoesModeracao } from './acoes-moderacao';
 
 export const metadata = { title: 'Submissões' };
@@ -129,7 +129,7 @@ export default async function PaginaAdminSubmissoes({ searchParams }: { searchPa
                 </TableCell>
 
                 <TableCell className="text-muted-foreground text-xs">
-                  {s.secretaria_sigla ?? '—'}
+                  {rotuloSecretaria(s.secretaria_sigla, s.secretaria_nome)}
                 </TableCell>
 
                 <TableCell className="max-w-40">

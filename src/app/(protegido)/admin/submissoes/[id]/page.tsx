@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { criarClienteServidor } from '@/lib/supabase/server';
-import { formatarDataHora } from '@/lib/formatadores';
+import { formatarDataHora, rotuloSecretaria } from '@/lib/formatadores';
 import type { SchemaFormulario, ValoresFormulario } from '@/lib/formularios/tipos';
 
 type Props = { params: Promise<{ id: string }> };
@@ -95,7 +95,7 @@ export default async function PaginaAdminSubmissao({ params }: Props) {
 
       <div className="mb-4 grid gap-3 sm:grid-cols-3">
         {[
-          ['Secretaria', sub.secretarias ? `${sub.secretarias.sigla}` : '—'],
+          ['Secretaria', rotuloSecretaria(sub.secretarias?.sigla, sub.secretarias?.nome)],
           ['Preenchido por', autor],
           ['Enviado em', formatarDataHora(sub.submitted_at)],
         ].map(([rot, val]) => (
