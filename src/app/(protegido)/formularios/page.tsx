@@ -16,14 +16,21 @@ const ROTULO_FASE: Record<string, string> = {
   execucao: 'Execução',
 };
 
-type Tarefa = {
-  chave: string;
+type Acao = {
+  tipo: 'atualizar' | 'proxima';
   titulo: string;
-  descricao: string;
   href: string;
-  tipo: 'novo' | 'atualizar' | 'proxima';
   fechaEm: string | null;
   diasRestantes: number;
+};
+
+type ProjetoTarefa = {
+  id: string;
+  nome: string;
+  codigo: string;
+  fase: string;
+  acoes: Acao[];
+  urgencia: number;
 };
 
 function Prazo({ fechaEm, dias }: { fechaEm: string | null; dias: number }) {
@@ -40,7 +47,7 @@ function Prazo({ fechaEm, dias }: { fechaEm: string | null; dias: number }) {
     >
       <CalendarClock className="size-3.5" />
       {fechaEm && `até ${formatarData(fechaEm)} · `}
-      {dias} {dias === 1 ? 'dia restante' : 'dias restantes'}
+      {dias} {dias === 1 ? 'dia' : 'dias'}
     </span>
   );
 }
@@ -63,35 +70,27 @@ export default async function PaginaFormularios() {
   const coletaPorFase = new Map(abertas.map((c) => [c.fase_alvo, c]));
   const formPorFase = new Map((forms.data ?? []).map((f) => [f.fase_alvo, f]));
 
-  const tarefas: Tarefa[] = [];
-
-  // Novo projeto: se a coleta de Planejamento estiver aberta.
+  // Novo projeto: coleta de Planejamento aberta.
   const formPlan = formPorFase.get('planejamento');
   const coletaPlan = coletaPorFase.get('planejamento');
-  if (coletaPlan && formPlan) {
-    tarefas.push({
-      chave: 'novo',
-      tipo: 'novo',
-      titulo: 'Cadastrar novo projeto',
-      descricao: 'Iniciar um projeto da sua secretaria (fase Planejamento).',
-      href: `/formularios/${formPlan.slug}`,
-      fechaEm: coletaPlan.fecha_em,
-      diasRestantes: coletaPlan.dias_restantes ?? 0,
-    });
-  }
+  const novo =
+    coletaPlan && formPlan
+      ? { href: `/formularios/${formPlan.slug}`, fechaEm: coletaPlan.fecha_em, dias: coletaPlan.dias_restantes ?? 0 }
+      : null;
 
-  // Para cada projeto da secretaria: atualizar a fase atual e/ou avançar.
+  // Uma tarefa por projeto, com as ações disponíveis agrupadas.
+  const projetosTarefas: ProjetoTarefa[] = [];
   for (const p of projetos.data ?? []) {
     const idx = ORDEM_FASES.indexOf(p.fase as (typeof ORDEM_FASES)[number]);
     if (idx < 0) continue;
 
+    const acoes: Acao[] = [];
+
     const coletaAtual = coletaPorFase.get(p.fase);
     if (coletaAtual) {
-      tarefas.push({
-        chave: `atu-${p.id}`,
+      acoes.push({
         tipo: 'atualizar',
-        titulo: `Atualizar ${p.nome}`,
-        descricao: `${p.codigo} · ${ROTULO_FASE[p.fase] ?? p.fase}`,
+        titulo: 'Atualizar a fase atual',
         href: `/formularios/p/${p.id}/atualizar`,
         fechaEm: coletaAtual.fecha_em,
         diasRestantes: coletaAtual.dias_restantes ?? 0,
@@ -101,20 +100,31 @@ export default async function PaginaFormularios() {
     const prox = ORDEM_FASES[idx + 1];
     const coletaProx = prox ? coletaPorFase.get(prox) : undefined;
     if (prox && coletaProx) {
-      tarefas.push({
-        chave: `avc-${p.id}`,
+      acoes.push({
         tipo: 'proxima',
-        titulo: `Avançar ${p.nome} para ${ROTULO_FASE[prox]}`,
-        descricao: `${p.codigo} · Informações Gerais já preenchidas`,
+        titulo: `Avançar para ${ROTULO_FASE[prox]}`,
         href: `/formularios/p/${p.id}/proxima`,
         fechaEm: coletaProx.fecha_em,
         diasRestantes: coletaProx.dias_restantes ?? 0,
       });
     }
+
+    if (acoes.length > 0) {
+      projetosTarefas.push({
+        id: p.id,
+        nome: p.nome,
+        codigo: p.codigo,
+        fase: p.fase,
+        acoes,
+        urgencia: Math.min(...acoes.map((a) => a.diasRestantes)),
+      });
+    }
   }
 
   // Mais urgentes primeiro.
-  tarefas.sort((a, b) => a.diasRestantes - b.diasRestantes);
+  projetosTarefas.sort((a, b) => a.urgencia - b.urgencia);
+
+  const nada = !novo && projetosTarefas.length === 0;
 
   return (
     <>
@@ -123,7 +133,7 @@ export default async function PaginaFormularios() {
         descricao={`Bem-vindo, ${perfil.nome_completo || perfil.email}. Estes são os formulários abertos para a sua secretaria — o prazo de cada um está no cartão.`}
       />
 
-      {tarefas.length === 0 ? (
+      {nada ? (
         <EstadoVazio
           icone={abertas.length === 0 ? CalendarClock : ClipboardList}
           titulo={abertas.length === 0 ? 'Nenhuma coleta aberta' : 'Nada a preencher agora'}
@@ -134,46 +144,93 @@ export default async function PaginaFormularios() {
           }
         />
       ) : (
-        <div className="space-y-2.5">
-          {tarefas.map((t) => (
+        <div className="space-y-5">
+          {/* Novo projeto */}
+          {novo && (
             <Link
-              key={t.chave}
-              href={t.href}
+              href={novo.href}
               className="group hover:border-primary/30 hover:bg-accent/40 flex flex-col gap-3 rounded-xl border p-4 transition-colors sm:flex-row sm:items-center"
             >
               <div className="flex min-w-0 flex-1 items-center gap-3">
-                <div
-                  className={`flex size-10 shrink-0 items-center justify-center rounded-lg ${
-                    t.tipo === 'novo'
-                      ? 'bg-muted text-muted-foreground'
-                      : t.tipo === 'atualizar'
-                        ? 'bg-amber-500/10 text-amber-600'
-                        : 'bg-primary/10 text-primary'
-                  }`}
-                >
-                  {t.tipo === 'novo' ? (
-                    <Plus className="size-5" />
-                  ) : t.tipo === 'atualizar' ? (
-                    <RefreshCw className="size-5" />
-                  ) : (
-                    <FolderKanban className="size-5" />
-                  )}
+                <div className="bg-muted text-muted-foreground flex size-10 shrink-0 items-center justify-center rounded-lg">
+                  <Plus className="size-5" />
                 </div>
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{t.titulo}</p>
-                  <p className="text-muted-foreground truncate text-xs">{t.descricao}</p>
+                  <p className="truncate text-sm font-medium">Cadastrar novo projeto</p>
+                  <p className="text-muted-foreground truncate text-xs">
+                    Iniciar um projeto da sua secretaria (fase Planejamento).
+                  </p>
                 </div>
               </div>
-
               <div className="flex items-center justify-between gap-3 pl-[52px] sm:justify-end sm:pl-0">
-                <Prazo fechaEm={t.fechaEm} dias={t.diasRestantes} />
+                <Prazo fechaEm={novo.fechaEm} dias={novo.dias} />
                 <span className="text-primary inline-flex shrink-0 items-center gap-1 text-sm font-medium">
                   Preencher
                   <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
                 </span>
               </div>
             </Link>
-          ))}
+          )}
+
+          {/* Um cartão por projeto, com as ações agrupadas */}
+          {projetosTarefas.length > 0 && (
+            <div>
+              <h2 className="text-muted-foreground mb-2 text-xs font-semibold tracking-wide uppercase">
+                Seus projetos
+              </h2>
+              <div className="space-y-3">
+                {projetosTarefas.map((p) => (
+                  <div key={p.id} className="rounded-xl border p-4">
+                    <div className="mb-3 flex items-center gap-3">
+                      <div className="bg-muted text-muted-foreground flex size-10 shrink-0 items-center justify-center rounded-lg">
+                        <FolderKanban className="size-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold">{p.nome}</p>
+                        <p className="text-muted-foreground truncate text-xs">
+                          <span className="font-mono">{p.codigo}</span> · Fase atual: {ROTULO_FASE[p.fase] ?? p.fase}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      {p.acoes.map((a) => (
+                        <Link
+                          key={a.tipo}
+                          href={a.href}
+                          className="group bg-card hover:border-primary/30 hover:bg-accent/40 flex flex-col gap-2 rounded-lg border px-3 py-2.5 transition-colors sm:flex-row sm:items-center sm:gap-3"
+                        >
+                          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                            <div
+                              className={`flex size-8 shrink-0 items-center justify-center rounded-md ${
+                                a.tipo === 'atualizar'
+                                  ? 'bg-amber-500/10 text-amber-600'
+                                  : 'bg-primary/10 text-primary'
+                              }`}
+                            >
+                              {a.tipo === 'atualizar' ? (
+                                <RefreshCw className="size-4" />
+                              ) : (
+                                <FolderKanban className="size-4" />
+                              )}
+                            </div>
+                            <span className="truncate text-sm font-medium">{a.titulo}</span>
+                          </div>
+                          <div className="flex items-center justify-between gap-3 pl-[42px] sm:justify-end sm:pl-0">
+                            <Prazo fechaEm={a.fechaEm} dias={a.diasRestantes} />
+                            <span className="text-primary inline-flex shrink-0 items-center gap-1 text-sm font-medium">
+                              Preencher
+                              <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
+                            </span>
+                          </div>
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
