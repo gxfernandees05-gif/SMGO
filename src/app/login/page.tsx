@@ -82,7 +82,7 @@ export default function PaginaLogin() {
         fill
         priority
         sizes="100vw"
-        className="pointer-events-none -z-10 select-none object-cover object-center opacity-50"
+        className="pointer-events-none -z-10 select-none object-cover object-center opacity-20"
       />
 
       <div className="relative z-10 w-full max-w-sm">
