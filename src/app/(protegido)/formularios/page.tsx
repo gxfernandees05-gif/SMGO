@@ -1,12 +1,15 @@
-import Link from 'next/link';
-import { ArrowRight, CalendarClock, ClipboardList, FolderKanban, RefreshCw } from 'lucide-react';
+import { CalendarClock, ClipboardList } from 'lucide-react';
 
 import { CabecalhoPagina } from '@/components/comum/cabecalho-pagina';
 import { EstadoVazio } from '@/components/comum/estado-vazio';
 import { NovoProjetoDialog, type FaseNovoProjeto } from '@/components/formularios/novo-projeto-dialog';
+import {
+  ProjetoAcoesDialog,
+  type AcaoProjeto,
+  type ProjetoTarefa,
+} from '@/components/formularios/projeto-acoes-dialog';
 import { criarClienteServidor } from '@/lib/supabase/server';
 import { exigirUsuario } from '@/lib/auth';
-import { formatarData } from '@/lib/formatadores';
 
 export const metadata = { title: 'Preenchimento' };
 
@@ -16,42 +19,6 @@ const ROTULO_FASE: Record<string, string> = {
   licitacao: 'Licitação',
   execucao: 'Execução',
 };
-
-type Acao = {
-  tipo: 'atualizar' | 'proxima';
-  titulo: string;
-  href: string;
-  fechaEm: string | null;
-  diasRestantes: number;
-};
-
-type ProjetoTarefa = {
-  id: string;
-  nome: string;
-  codigo: string;
-  fase: string;
-  acoes: Acao[];
-  urgencia: number;
-};
-
-function Prazo({ fechaEm, dias }: { fechaEm: string | null; dias: number }) {
-  const cor =
-    dias <= 1
-      ? 'border-red-500/30 bg-red-500/10 text-red-600'
-      : dias <= 3
-        ? 'border-amber-500/30 bg-amber-500/10 text-amber-600'
-        : 'border-border bg-muted text-muted-foreground';
-
-  return (
-    <span
-      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${cor}`}
-    >
-      <CalendarClock className="size-3.5" />
-      {fechaEm && `até ${formatarData(fechaEm)} · `}
-      {dias} {dias === 1 ? 'dia' : 'dias'}
-    </span>
-  );
-}
 
 export default async function PaginaFormularios() {
   const perfil = await exigirUsuario();
@@ -71,8 +38,8 @@ export default async function PaginaFormularios() {
   const coletaPorFase = new Map(abertas.map((c) => [c.fase_alvo, c]));
   const formPorFase = new Map((forms.data ?? []).map((f) => [f.fase_alvo, f]));
 
-  // Novo projeto: um card por fase no seletor (Planejamento/Licitação/Execução).
-  // O projeto nasce na fase escolhida; fases sem coleta aberta ficam desabilitadas.
+  // Novo projeto: um card por fase no seletor. O projeto nasce na fase escolhida;
+  // fases sem coleta aberta ficam desabilitadas.
   const fasesNovo: FaseNovoProjeto[] = ORDEM_FASES.map((fase) => {
     const form = formPorFase.get(fase);
     const coleta = coletaPorFase.get(fase);
@@ -87,51 +54,53 @@ export default async function PaginaFormularios() {
   });
   const temNovo = fasesNovo.some((f) => f.aberto);
 
-  // Uma tarefa por projeto, com as ações disponíveis agrupadas.
+  // Um cartão por projeto; as ações abrem num seletor. O projeto só entra na
+  // lista se tiver ao menos uma ação com coleta aberta.
   const projetosTarefas: ProjetoTarefa[] = [];
   for (const p of projetos.data ?? []) {
     const idx = ORDEM_FASES.indexOf(p.fase as (typeof ORDEM_FASES)[number]);
     if (idx < 0) continue;
 
-    const acoes: Acao[] = [];
+    const acoes: AcaoProjeto[] = [];
 
-    const coletaAtual = coletaPorFase.get(p.fase);
-    if (coletaAtual) {
-      acoes.push({
-        tipo: 'atualizar',
-        titulo: 'Atualizar a fase atual',
-        href: `/formularios/p/${p.id}/atualizar`,
-        fechaEm: coletaAtual.fecha_em,
-        diasRestantes: coletaAtual.dias_restantes ?? 0,
-      });
-    }
+    const cAtual = coletaPorFase.get(p.fase);
+    acoes.push({
+      tipo: 'atualizar',
+      titulo: 'Atualizar a fase atual',
+      href: `/formularios/p/${p.id}/atualizar`,
+      aberto: Boolean(cAtual),
+      fechaEm: cAtual?.fecha_em ?? null,
+      dias: cAtual?.dias_restantes ?? 0,
+    });
 
     const prox = ORDEM_FASES[idx + 1];
-    const coletaProx = prox ? coletaPorFase.get(prox) : undefined;
-    if (prox && coletaProx) {
+    if (prox) {
+      const cProx = coletaPorFase.get(prox);
       acoes.push({
         tipo: 'proxima',
         titulo: `Avançar para ${ROTULO_FASE[prox]}`,
         href: `/formularios/p/${p.id}/proxima`,
-        fechaEm: coletaProx.fecha_em,
-        diasRestantes: coletaProx.dias_restantes ?? 0,
+        aberto: Boolean(cProx),
+        fechaEm: cProx?.fecha_em ?? null,
+        dias: cProx?.dias_restantes ?? 0,
       });
     }
 
-    if (acoes.length > 0) {
+    if (acoes.some((a) => a.aberto)) {
       projetosTarefas.push({
         id: p.id,
         nome: p.nome,
         codigo: p.codigo,
-        fase: p.fase,
+        faseRotulo: ROTULO_FASE[p.fase] ?? p.fase,
         acoes,
-        urgencia: Math.min(...acoes.map((a) => a.diasRestantes)),
       });
     }
   }
 
-  // Mais urgentes primeiro.
-  projetosTarefas.sort((a, b) => a.urgencia - b.urgencia);
+  // Mais urgentes (menor prazo entre as ações abertas) primeiro.
+  const menorPrazo = (t: ProjetoTarefa) =>
+    Math.min(...t.acoes.filter((a) => a.aberto).map((a) => a.dias));
+  projetosTarefas.sort((a, b) => menorPrazo(a) - menorPrazo(b));
 
   const nada = !temNovo && projetosTarefas.length === 0;
 
@@ -154,10 +123,10 @@ export default async function PaginaFormularios() {
         />
       ) : (
         <div className="space-y-5">
-          {/* Novo projeto: um cartão que abre o seletor de fase */}
+          {/* Novo projeto: cartão que abre o seletor de fase */}
           {temNovo && <NovoProjetoDialog fases={fasesNovo} />}
 
-          {/* Um cartão por projeto, com as ações agrupadas */}
+          {/* Um cartão por projeto; ações num seletor */}
           {projetosTarefas.length > 0 && (
             <div>
               <h2 className="text-muted-foreground mb-2 text-xs font-semibold tracking-wide uppercase">
@@ -165,53 +134,7 @@ export default async function PaginaFormularios() {
               </h2>
               <div className="space-y-3">
                 {projetosTarefas.map((p) => (
-                  <div key={p.id} className="rounded-xl border p-4">
-                    <div className="mb-3 flex items-center gap-3">
-                      <div className="bg-muted text-muted-foreground flex size-10 shrink-0 items-center justify-center rounded-lg">
-                        <FolderKanban className="size-5" />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold">{p.nome}</p>
-                        <p className="text-muted-foreground truncate text-xs">
-                          <span className="font-mono">{p.codigo}</span> · Fase atual: {ROTULO_FASE[p.fase] ?? p.fase}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      {p.acoes.map((a) => (
-                        <Link
-                          key={a.tipo}
-                          href={a.href}
-                          className="group bg-card hover:border-primary/30 hover:bg-accent/40 flex flex-col gap-2 rounded-lg border px-3 py-2.5 transition-colors sm:flex-row sm:items-center sm:gap-3"
-                        >
-                          <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                            <div
-                              className={`flex size-8 shrink-0 items-center justify-center rounded-md ${
-                                a.tipo === 'atualizar'
-                                  ? 'bg-amber-500/10 text-amber-600'
-                                  : 'bg-primary/10 text-primary'
-                              }`}
-                            >
-                              {a.tipo === 'atualizar' ? (
-                                <RefreshCw className="size-4" />
-                              ) : (
-                                <FolderKanban className="size-4" />
-                              )}
-                            </div>
-                            <span className="truncate text-sm font-medium">{a.titulo}</span>
-                          </div>
-                          <div className="flex items-center justify-between gap-3 pl-[42px] sm:justify-end sm:pl-0">
-                            <Prazo fechaEm={a.fechaEm} dias={a.diasRestantes} />
-                            <span className="text-primary inline-flex shrink-0 items-center gap-1 text-sm font-medium">
-                              Preencher
-                              <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-                            </span>
-                          </div>
-                        </Link>
-                      ))}
-                    </div>
-                  </div>
+                  <ProjetoAcoesDialog key={p.id} projeto={p} />
                 ))}
               </div>
             </div>
