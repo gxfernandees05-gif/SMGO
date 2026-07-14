@@ -134,3 +134,8 @@
     @apply font-sans;
   }
 }
+
+/* Mapa: realça as cores do basemap de ruas (deixa mais vivo, sem trocar o estilo). */
+.mapa-vivo .leaflet-tile {
+  filter: saturate(1.5) contrast(1.05) brightness(1.02);
+}

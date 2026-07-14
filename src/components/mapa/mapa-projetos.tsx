@@ -208,7 +208,12 @@ export function MapaProjetos({
         </Button>
       </div>
 
-      <MapContainer center={centro} zoom={comCoordenadas.length ? 12 : 10} style={{ height: altura }}>
+      <MapContainer
+        center={centro}
+        zoom={comCoordenadas.length ? 12 : 10}
+        style={{ height: altura }}
+        className={base === 'ruas' ? 'mapa-vivo' : undefined}
+      >
         {base === 'satelite' ? (
           <>
             <TileLayer
