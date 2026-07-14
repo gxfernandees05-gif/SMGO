@@ -15,6 +15,14 @@ const Mapa = dynamic(() => import('./mapa-projetos').then((m) => m.MapaProjetos)
   loading: () => <Skeleton className="h-[520px] w-full rounded-lg" />,
 });
 
-export function MapaProjetosLazy({ projetos, altura }: { projetos: ProjetoMapa[]; altura?: number }) {
-  return <Mapa projetos={projetos} altura={altura} />;
+export function MapaProjetosLazy({
+  projetos,
+  altura,
+  baseProjeto,
+}: {
+  projetos: ProjetoMapa[];
+  altura?: number;
+  baseProjeto?: string;
+}) {
+  return <Mapa projetos={projetos} altura={altura} baseProjeto={baseProjeto} />;
 }

@@ -1,8 +1,14 @@
 'use client';
 
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { Download } from 'lucide-react';
 import { MapContainer, Marker, Popup, TileLayer } from 'react-leaflet';
+
+import { Button } from '@/components/ui/button';
 import { iconePorFase, CORES_FASE } from '@/lib/mapa/icones';
+import { projetosParaKml } from '@/lib/mapa/kml';
+import { kmlParaKmz } from '@/lib/mapa/kmz';
 import { formatarPercentual, formatarRelativo, rotular, rotuloSecretaria } from '@/lib/formatadores';
 import 'leaflet/dist/leaflet.css';
 
@@ -24,20 +30,60 @@ export type ProjetoMapa = {
 type ProjetoPlotavel = ProjetoMapa & { id: string; latitude: number; longitude: number };
 
 const CENTRO_PADRAO: [number, number] = [-22.9068, -43.1729];
+const ORDEM_FASE = Object.keys(CORES_FASE);
 
 export function MapaProjetos({
   projetos,
   altura = 520,
+  baseProjeto = '/admin/projetos',
 }: {
   projetos: ProjetoMapa[];
   altura?: number;
+  baseProjeto?: string;
 }) {
-  const comCoordenadas = projetos.filter(
-    (p): p is ProjetoPlotavel =>
-      p.id !== null && p.latitude !== null && p.longitude !== null,
+  const comCoordenadas = useMemo(
+    () =>
+      projetos.filter(
+        (p): p is ProjetoPlotavel => p.id !== null && p.latitude !== null && p.longitude !== null,
+      ),
+    [projetos],
   );
 
-  // Centraliza na média das coordenadas para não abrir o mapa longe dos pontos.
+  // Valores presentes nos dados, para montar os filtros.
+  const fasesPresentes = useMemo(
+    () =>
+      ORDEM_FASE.filter((f) => comCoordenadas.some((p) => p.fase === f)),
+    [comCoordenadas],
+  );
+  const riscosPresentes = useMemo(
+    () => [...new Set(comCoordenadas.map((p) => p.risco).filter((r): r is string => Boolean(r)))],
+    [comCoordenadas],
+  );
+  const secretariasPresentes = useMemo(() => {
+    const mapa = new Map<string, string>();
+    for (const p of comCoordenadas) {
+      if (p.secretaria_sigla) {
+        mapa.set(p.secretaria_sigla, rotuloSecretaria(p.secretaria_sigla, p.secretaria_nome));
+      }
+    }
+    return [...mapa.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [comCoordenadas]);
+
+  const [fasesAtivas, setFasesAtivas] = useState<Set<string>>(() => new Set(ORDEM_FASE));
+  const [secretaria, setSecretaria] = useState('todas');
+  const [risco, setRisco] = useState('todos');
+
+  const filtrados = useMemo(
+    () =>
+      comCoordenadas.filter(
+        (p) =>
+          (p.fase ? fasesAtivas.has(p.fase) : true) &&
+          (secretaria === 'todas' || p.secretaria_sigla === secretaria) &&
+          (risco === 'todos' || p.risco === risco),
+      ),
+    [comCoordenadas, fasesAtivas, secretaria, risco],
+  );
+
   const centro: [number, number] = comCoordenadas.length
     ? [
         comCoordenadas.reduce((s, p) => s + p.latitude, 0) / comCoordenadas.length,
@@ -45,15 +91,103 @@ export function MapaProjetos({
       ]
     : CENTRO_PADRAO;
 
+  function alternarFase(fase: string) {
+    setFasesAtivas((prev) => {
+      const nova = new Set(prev);
+      if (nova.has(fase)) nova.delete(fase);
+      else nova.add(fase);
+      return nova;
+    });
+  }
+
+  function exportarKmz() {
+    const blob = kmlParaKmz(projetosParaKml(filtrados));
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'projetos-smgo.kmz';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const selectClass =
+    'border-input bg-background text-foreground rounded-md border px-2 py-1 text-xs';
+
   return (
     <div className="overflow-hidden rounded-lg border">
+      {/* Filtros + exportação */}
+      <div className="bg-card flex flex-wrap items-center gap-2 border-b px-3 py-2">
+        {fasesPresentes.map((fase) => {
+          const ativa = fasesAtivas.has(fase);
+          return (
+            <button
+              key={fase}
+              type="button"
+              onClick={() => alternarFase(fase)}
+              aria-pressed={ativa}
+              className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                ativa ? 'bg-muted text-foreground' : 'text-muted-foreground opacity-50'
+              }`}
+            >
+              <span className="size-2 rounded-full" style={{ background: CORES_FASE[fase] }} aria-hidden />
+              {rotular(fase)}
+            </button>
+          );
+        })}
+
+        <div className="flex-1" />
+
+        {secretariasPresentes.length > 1 && (
+          <select
+            aria-label="Filtrar por secretaria"
+            className={selectClass}
+            value={secretaria}
+            onChange={(e) => setSecretaria(e.target.value)}
+          >
+            <option value="todas">Todas as secretarias</option>
+            {secretariasPresentes.map(([sigla, rotulo]) => (
+              <option key={sigla} value={sigla}>
+                {rotulo}
+              </option>
+            ))}
+          </select>
+        )}
+
+        {riscosPresentes.length > 1 && (
+          <select
+            aria-label="Filtrar por risco"
+            className={selectClass}
+            value={risco}
+            onChange={(e) => setRisco(e.target.value)}
+          >
+            <option value="todos">Todos os riscos</option>
+            {riscosPresentes.map((r) => (
+              <option key={r} value={r}>
+                Risco {rotular(r).toLowerCase()}
+              </option>
+            ))}
+          </select>
+        )}
+
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={exportarKmz}
+          disabled={filtrados.length === 0}
+          title="Exportar os projetos filtrados para KMZ (Google Earth)"
+        >
+          <Download className="size-3.5" />
+          KMZ
+        </Button>
+      </div>
+
       <MapContainer center={centro} zoom={comCoordenadas.length ? 12 : 10} style={{ height: altura }}>
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
 
-        {comCoordenadas.map((p) => (
+        {filtrados.map((p) => (
           <Marker key={p.id} position={[p.latitude, p.longitude]} icon={iconePorFase(p.fase)}>
             <Popup>
               <div className="min-w-52 space-y-1.5">
@@ -86,7 +220,7 @@ export function MapaProjetos({
                 </dl>
 
                 <Link
-                  href={`/admin/projetos/${p.id}`}
+                  href={`${baseProjeto}/${p.id}`}
                   className="mt-1 block text-xs font-medium text-sky-600 hover:underline"
                 >
                   Ver projeto →
@@ -97,13 +231,8 @@ export function MapaProjetos({
         ))}
       </MapContainer>
 
-      <div className="bg-card flex flex-wrap items-center gap-3 border-t px-3 py-2">
-        {Object.entries(CORES_FASE).map(([fase, cor]) => (
-          <span key={fase} className="text-muted-foreground flex items-center gap-1.5 text-[11px]">
-            <span className="size-2 rounded-full" style={{ background: cor }} aria-hidden />
-            {rotular(fase)}
-          </span>
-        ))}
+      <div className="bg-card text-muted-foreground border-t px-3 py-2 text-[11px]">
+        Mostrando {filtrados.length} de {comCoordenadas.length} projeto(s) georreferenciado(s).
       </div>
     </div>
   );

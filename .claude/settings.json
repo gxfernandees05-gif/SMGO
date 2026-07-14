@@ -196,7 +196,10 @@
       "Bash(git commit -q -m 'Preenchimento: agrupa acoes por projeto \\(um cartao por projeto com Atualizar/Avancar\\) *)",
       "Bash(git commit -q -m 'Novo projeto: usuario escolhe a fase inicial \\(Planejamento/Licitacao/Execucao\\) conforme coletas abertas *)",
       "Bash(git commit -q -m 'Novo projeto: cartao unico que abre seletor com 3 cards de fase \\(mais limpo\\) *)",
-      "Bash(git commit -q -m 'Seus projetos: cartao limpo que abre seletor de acoes \\(Atualizar/Avancar\\) como cards *)"
+      "Bash(git commit -q -m 'Seus projetos: cartao limpo que abre seletor de acoes \\(Atualizar/Avancar\\) como cards *)",
+      "Bash(node -e \"for\\(const m of ['jszip','adm-zip','archiver','fflate','pako']\\){try{require.resolve\\(m\\);console.log\\('HAS',m\\)}catch\\(e\\){console.log\\('no',m\\)}}\")",
+      "Bash(node --input-type=module -e ' *)",
+      "Bash(git commit -q -m 'Mapa: filtros \\(fase/secretaria/risco\\) e exportacao KMZ nos dois mapas *)"
     ],
     "additionalDirectories": [
       "c:\\Users\\gxfer\\SMGO\\src\\lib"

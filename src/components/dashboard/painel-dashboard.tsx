@@ -394,7 +394,7 @@ export async function PainelDashboard({ modo }: { modo: ModoDashboard }) {
             </Button>
           )}
         </div>
-        <MapaProjetosLazy projetos={mapa.data ?? []} altura={420} />
+        <MapaProjetosLazy projetos={mapa.data ?? []} altura={420} baseProjeto={hrefProjetos} />
       </div>
     </>
   );
