@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Controller, type Control, type FieldErrors } from 'react-hook-form';
+import { Controller, useWatch, type Control, type FieldErrors } from 'react-hook-form';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
@@ -17,8 +17,9 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { useOpcoesDinamicas } from '@/hooks/use-opcoes-dinamicas';
+import { useEmpresaPorCnpj } from '@/hooks/use-empresa-cnpj';
 import { CriarEmpresaDialog } from './criar-empresa-dialog';
-import { formatarCnpj, formatarTelefone } from '@/lib/validadores';
+import { apenasDigitos, formatarCnpj, formatarTelefone } from '@/lib/validadores';
 import { parseMoedaBR, formatarMoedaEntrada } from '@/lib/formatadores';
 import { chaveTextoLivre, type CampoFormulario, type Coordenadas, type ArquivoAnexado } from '@/lib/formularios/tipos';
 import { CampoCoordenadas } from './campo-coordenadas';
@@ -39,6 +40,11 @@ type Props = {
   opcoesExternas?: Record<string, Array<{ valor: string; rotulo: string }>>;
   /** Permite cadastrar uma nova empresa direto do campo (fonte: empresas). */
   permitirCriarEmpresa?: boolean;
+  /**
+   * Chamado quando um CNPJ digitado resolve para uma empresa existente — o
+   * formulário usa para vincular automaticamente o campo de empresa.
+   */
+  aoEncontrarEmpresa?: (empresaId: string) => void;
 };
 
 const CLASSES_LARGURA: Record<CampoFormulario['largura'], string> = {
@@ -136,11 +142,27 @@ export function CampoDinamico({
   caminhoBase,
   opcoesExternas,
   permitirCriarEmpresa,
+  aoEncontrarEmpresa,
 }: Props) {
   const erro = errors[campo.chave];
   const opcaoLivre = campo.opcoes.find((o) => o.permite_texto_livre);
   const podeCriarEmpresa =
     Boolean(permitirCriarEmpresa) && campo.config.fonte === 'empresas' && !desabilitado;
+
+  // Campo de CNPJ ligado a empresa: busca a empresa e preenche o nome sozinho.
+  const ehCampoCnpjEmpresa = campo.tipo === 'cnpj' && Boolean(permitirCriarEmpresa) && !desabilitado;
+  const valorCampo = useWatch({ control, name: campo.chave });
+  const cnpjDigitos = ehCampoCnpjEmpresa ? apenasDigitos(String(valorCampo ?? '')) : '';
+  const { data: empresaCnpj, isFetching: buscandoEmpresa } = useEmpresaPorCnpj(
+    cnpjDigitos,
+    ehCampoCnpjEmpresa,
+  );
+
+  useEffect(() => {
+    if (ehCampoCnpjEmpresa && empresaCnpj?.id && aoEncontrarEmpresa) {
+      aoEncontrarEmpresa(empresaCnpj.id);
+    }
+  }, [ehCampoCnpjEmpresa, empresaCnpj?.id, aoEncontrarEmpresa]);
 
   // No fluxo público as opções já vieram prontas; não há query a fazer.
   const externas = campo.config.fonte ? opcoesExternas?.[campo.config.fonte] : undefined;
@@ -187,17 +209,44 @@ export function CampoDinamico({
 
             case 'cnpj':
               return (
-                <Input
-                  id={campo.chave}
-                  inputMode="numeric"
-                  placeholder="00.000.000/0000-00"
-                  disabled={desabilitado}
-                  value={formatarCnpj((field.value as string) ?? '')}
-                  // Guardamos formatado; o servidor normaliza para dígitos.
-                  onChange={(e) => field.onChange(formatarCnpj(e.target.value))}
-                  onBlur={field.onBlur}
-                  aria-invalid={Boolean(erro)}
-                />
+                <div>
+                  <Input
+                    id={campo.chave}
+                    inputMode="numeric"
+                    placeholder="00.000.000/0000-00"
+                    disabled={desabilitado}
+                    value={formatarCnpj((field.value as string) ?? '')}
+                    // Guardamos formatado; o servidor normaliza para dígitos.
+                    onChange={(e) => field.onChange(formatarCnpj(e.target.value))}
+                    onBlur={field.onBlur}
+                    aria-invalid={Boolean(erro)}
+                  />
+
+                  {/* Autopreenchimento por CNPJ (empresa já cadastrada). */}
+                  {ehCampoCnpjEmpresa && cnpjDigitos.length === 14 && (
+                    <>
+                      {buscandoEmpresa ? (
+                        <p className="text-muted-foreground mt-1.5 text-xs">Buscando empresa…</p>
+                      ) : empresaCnpj ? (
+                        <p className="mt-1.5 text-xs text-emerald-600">
+                          ✓ {empresaCnpj.razao_social}
+                          {empresaCnpj.nome_fantasia ? ` — ${empresaCnpj.nome_fantasia}` : ''}
+                        </p>
+                      ) : (
+                        <div className="text-muted-foreground mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                          <span>Empresa não cadastrada.</span>
+                          {permitirCriarEmpresa && aoEncontrarEmpresa && (
+                            <CriarEmpresaDialog
+                              cnpjInicial={formatarCnpj(cnpjDigitos)}
+                              rotulo="Cadastrar esta empresa"
+                              onCriada={aoEncontrarEmpresa}
+                            />
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
               );
 
             case 'telefone':
@@ -319,7 +368,11 @@ export function CampoDinamico({
                     </SelectContent>
                   </Select>
 
-                  {podeCriarEmpresa && <CriarEmpresaDialog onCriada={(id) => field.onChange(id)} />}
+                  {podeCriarEmpresa && (
+                    <div className="mt-1.5">
+                      <CriarEmpresaDialog onCriada={(id) => field.onChange(id)} />
+                    </div>
+                  )}
                 </div>
               );
             }

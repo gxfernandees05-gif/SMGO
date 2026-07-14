@@ -102,6 +102,7 @@ export function FormularioGuiado({
     control,
     formState: { errors },
     setError,
+    setValue,
     getValues,
     trigger,
   } = useForm<Record<string, unknown>>({
@@ -131,6 +132,9 @@ export function FormularioGuiado({
   const camposVisiveis = [...secaoAtual.campos]
     .sort((a, b) => a.ordem - b.ordem)
     .filter((c) => campoVisivel(c, valores));
+
+  // Campo de empresa da seção (para o CNPJ preencher automaticamente).
+  const campoEmpresa = camposVisiveis.find((c) => c.config.fonte === 'empresas');
 
   const ehUltimo = passo === total - 1;
 
@@ -224,6 +228,11 @@ export function FormularioGuiado({
                 opcoesExternas={opcoesExternas}
                 desabilitado={Boolean(secretariaTravada) && campo.config.fonte === 'secretarias'}
                 permitirCriarEmpresa
+                aoEncontrarEmpresa={
+                  campo.tipo === 'cnpj' && campoEmpresa
+                    ? (id) => setValue(campoEmpresa.chave, id, { shouldValidate: true, shouldDirty: true })
+                    : undefined
+                }
               />
             ))}
           </div>

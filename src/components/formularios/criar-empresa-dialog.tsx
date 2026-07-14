@@ -25,7 +25,15 @@ import { formatarCnpj } from '@/lib/validadores';
  * Cadastra uma nova empresa direto do formulário. Ao concluir, recarrega as
  * opções do select e seleciona a empresa recém-cadastrada (unificada por CNPJ).
  */
-export function CriarEmpresaDialog({ onCriada }: { onCriada: (id: string) => void }) {
+export function CriarEmpresaDialog({
+  onCriada,
+  cnpjInicial = '',
+  rotulo = 'Cadastrar nova empresa',
+}: {
+  onCriada: (id: string) => void;
+  cnpjInicial?: string;
+  rotulo?: string;
+}) {
   const queryClient = useQueryClient();
   const [aberto, setAberto] = useState(false);
   const [pendente, iniciar] = useTransition();
@@ -33,12 +41,12 @@ export function CriarEmpresaDialog({ onCriada }: { onCriada: (id: string) => voi
 
   const [razaoSocial, setRazaoSocial] = useState('');
   const [nomeFantasia, setNomeFantasia] = useState('');
-  const [cnpj, setCnpj] = useState('');
+  const [cnpj, setCnpj] = useState(cnpjInicial);
 
   function limpar() {
     setRazaoSocial('');
     setNomeFantasia('');
-    setCnpj('');
+    setCnpj(cnpjInicial);
     setErros({});
   }
 
@@ -72,10 +80,10 @@ export function CriarEmpresaDialog({ onCriada }: { onCriada: (id: string) => voi
         render={
           <button
             type="button"
-            className="text-primary mt-1.5 inline-flex items-center gap-1 text-xs font-medium hover:underline"
+            className="text-primary inline-flex items-center gap-1 text-xs font-medium hover:underline"
           >
             <Plus className="size-3.5" />
-            Cadastrar nova empresa
+            {rotulo}
           </button>
         }
       />
