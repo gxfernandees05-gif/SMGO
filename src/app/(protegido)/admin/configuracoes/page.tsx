@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { criarClienteServidor } from '@/lib/supabase/server';
 import { formatarDataHora } from '@/lib/formatadores';
 import { FormularioConfiguracoes } from './formulario-configuracoes';
+import { RestaurarBackup } from './restaurar-backup';
 
 export const metadata = { title: 'Configurações' };
 
@@ -69,6 +70,8 @@ export default async function PaginaConfiguracoes() {
                 <Download className="size-4" />
                 Baixar backup geral (JSON)
               </Button>
+
+              <RestaurarBackup />
 
               <p className="text-muted-foreground text-xs">
                 Inclui secretarias, projetos, formulários e versões, envios, empresas, usuários,
