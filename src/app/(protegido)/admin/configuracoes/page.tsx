@@ -1,7 +1,8 @@
-import { Database, HardDriveDownload, Info, ShieldCheck } from 'lucide-react';
+import { Database, Download, HardDriveDownload, Info, ShieldCheck } from 'lucide-react';
 
 import { CabecalhoPagina } from '@/components/comum/cabecalho-pagina';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { criarClienteServidor } from '@/lib/supabase/server';
 import { formatarDataHora } from '@/lib/formatadores';
@@ -57,21 +58,31 @@ export default async function PaginaConfiguracoes() {
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-1.5 text-sm font-medium">
                 <HardDriveDownload className="size-4" />
-                Backups
+                Backup do sistema
               </CardTitle>
               <CardDescription className="text-xs">
-                Gerenciados pela infraestrutura do Supabase.
+                Exporte todos os dados num único arquivo, gerado pela aplicação.
               </CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-3">
+              <Button className="w-full" render={<a href="/api/backup" download />}>
+                <Download className="size-4" />
+                Baixar backup geral (JSON)
+              </Button>
+
+              <p className="text-muted-foreground text-xs">
+                Inclui secretarias, projetos, formulários e versões, envios, empresas, usuários,
+                links, notificações, histórico e configurações. Guarde o arquivo em local seguro — ele
+                contém dados sensíveis.
+              </p>
+
               <Alert>
                 <Info className="size-4" />
-                <AlertTitle className="text-xs">Onde configurar</AlertTitle>
+                <AlertTitle className="text-xs">Backup da infraestrutura</AlertTitle>
                 <AlertDescription className="text-xs">
-                  Backups automáticos diários (PITR nos planos pagos) ficam em{' '}
-                  <span className="font-mono">Dashboard → Database → Backups</span>. O sistema não
-                  executa backup por conta própria: delegar isso ao provedor evita cópias
-                  inconsistentes feitas pela aplicação.
+                  Além deste, há backups automáticos diários (PITR nos planos pagos) do provedor em{' '}
+                  <span className="font-mono">Dashboard → Database → Backups</span>. O backup do
+                  sistema é uma cópia lógica dos dados (não inclui os arquivos do Storage).
                 </AlertDescription>
               </Alert>
             </CardContent>
