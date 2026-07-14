@@ -86,9 +86,43 @@ export default async function PaginaPreencherProjeto({ params }: Props) {
     );
   }
 
-  // Pré-preenchimento das Informações Gerais + a secretaria do projeto.
-  const { data: prefill } = await supabase.rpc('prefill_informacoes_gerais', { p_projeto_id: projetoId });
-  const iniciais = { ...(prefill as ValoresFormulario | null) } as ValoresFormulario;
+  // Rascunho em andamento (continua de onde parou) tem prioridade.
+  const { data: rascunho } = await supabase
+    .from('submissions')
+    .select('id, dados')
+    .eq('created_by', perfil.id)
+    .eq('form_version_id', versao.id)
+    .eq('status', 'rascunho')
+    .maybeSingle();
+
+  let iniciais: ValoresFormulario;
+  if (rascunho) {
+    iniciais = { ...((rascunho.dados ?? {}) as ValoresFormulario) };
+  } else if (tipo === 'atualizar') {
+    // Atualizar: pré-preenche com o ÚLTIMO envio desta fase (todos os campos),
+    // para o usuário só ajustar o que mudou.
+    const { data: ultima } = await supabase
+      .from('submissions')
+      .select('dados')
+      .eq('projeto_id', projetoId)
+      .eq('form_id', form.id)
+      .neq('status', 'rascunho')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (ultima?.dados) {
+      iniciais = { ...(ultima.dados as ValoresFormulario) };
+    } else {
+      const { data: prefill } = await supabase.rpc('prefill_informacoes_gerais', { p_projeto_id: projetoId });
+      iniciais = { ...(prefill as ValoresFormulario | null) } as ValoresFormulario;
+    }
+  } else {
+    // Avançar de fase: só as Informações Gerais migram para o formulário novo.
+    const { data: prefill } = await supabase.rpc('prefill_informacoes_gerais', { p_projeto_id: projetoId });
+    iniciais = { ...(prefill as ValoresFormulario | null) } as ValoresFormulario;
+  }
+
   const campoSec = todosOsCampos(schema).find((c) => c.config.fonte === 'secretarias');
   if (campoSec && projeto.secretaria_id) iniciais[campoSec.chave] = projeto.secretaria_id;
 
@@ -109,8 +143,10 @@ export default async function PaginaPreencherProjeto({ params }: Props) {
       <Alert className="mx-auto mb-5 max-w-3xl">
         <AlertDescription>
           {tipo === 'atualizar' ? 'Atualizando' : 'Avançando'} o projeto <strong>{projeto.nome}</strong>{' '}
-          ({projeto.codigo}) — fase de <strong>{ROTULO_FASE[faseAlvo]}</strong>. As Informações Gerais
-          já vêm preenchidas.
+          ({projeto.codigo}) — fase de <strong>{ROTULO_FASE[faseAlvo]}</strong>.{' '}
+          {tipo === 'atualizar'
+            ? 'As informações do último envio já vêm preenchidas — ajuste apenas o que mudou.'
+            : 'As Informações Gerais já vêm preenchidas.'}
         </AlertDescription>
       </Alert>
       <FormularioGuiado
@@ -118,6 +154,7 @@ export default async function PaginaPreencherProjeto({ params }: Props) {
         formVersionId={versao.id}
         formNome={form.nome}
         schema={schema}
+        submissionId={rascunho?.id}
         dadosIniciais={iniciais}
         projetoId={projeto.id}
         secretariaTravada={secretariaTravada}

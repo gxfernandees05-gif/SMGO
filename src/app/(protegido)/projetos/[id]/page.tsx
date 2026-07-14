@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   Building2,
   CalendarClock,
-  Download,
   FileText,
   History,
   Landmark,
@@ -19,7 +18,6 @@ import {
   EtiquetaFase,
   EtiquetaPrioridade,
   EtiquetaRisco,
-  EtiquetaSubmissao,
 } from '@/components/comum/etiquetas';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -39,6 +37,8 @@ import {
   rotuloSecretaria,
 } from '@/lib/formatadores';
 import { RespostasFormulario } from '@/components/projetos/respostas-formulario';
+import { ListaEnvios } from '@/components/projetos/lista-envios';
+import { montarHistoricoEnvios, type LinhaEnvio } from '@/lib/formularios/historico-envios';
 import type { SchemaFormulario, ValoresFormulario } from '@/lib/formularios/tipos';
 
 type Props = { params: Promise<{ id: string }> };
@@ -76,7 +76,7 @@ export default async function PaginaProjetoUsuario({ params }: Props) {
 
   if (!projeto) notFound();
 
-  const [eventos, submissoes, arquivos, historico, ultimaSub, bairrosRef, empresasRef, secretariasRef] =
+  const [eventos, enviosRaw, arquivos, historico, ultimaSub, bairrosRef, empresasRef, secretariasRef] =
     await Promise.all([
       supabase
         .from('projeto_eventos')
@@ -84,10 +84,13 @@ export default async function PaginaProjetoUsuario({ params }: Props) {
         .eq('projeto_id', id)
         .order('ocorrido_em', { ascending: false }),
       supabase
-        .from('vw_submissoes_listagem')
-        .select('*')
+        .from('submissions')
+        .select(
+          'id, protocolo, status, dados, submitted_at, created_at, form_id, forms(nome, fase_alvo), form_versions(versao, schema_snapshot)',
+        )
         .eq('projeto_id', id)
-        .order('submitted_at', { ascending: false }),
+        .neq('status', 'rascunho')
+        .order('created_at', { ascending: false }),
       supabase
         .from('arquivos')
         .select('*')
@@ -119,6 +122,8 @@ export default async function PaginaProjetoUsuario({ params }: Props) {
     empresas: new Map((empresasRef.data ?? []).map((e) => [e.id, e.razao_social])),
     secretarias: new Map((secretariasRef.data ?? []).map((s) => [s.id, `${s.sigla} — ${s.nome}`])),
   };
+
+  const envios = montarHistoricoEnvios((enviosRaw.data ?? []) as LinhaEnvio[], mapasFonte);
 
   const schemaAtual = ultimaSub.data?.form_versions?.schema_snapshot as SchemaFormulario | undefined;
 
@@ -285,7 +290,7 @@ export default async function PaginaProjetoUsuario({ params }: Props) {
             <Milestone className="mr-1.5 size-3.5" />
             Timeline
           </TabsTrigger>
-          <TabsTrigger value="submissoes">Submissões ({submissoes.data?.length ?? 0})</TabsTrigger>
+          <TabsTrigger value="submissoes">Envios ({envios.length})</TabsTrigger>
           <TabsTrigger value="arquivos">Arquivos ({arquivos.data?.length ?? 0})</TabsTrigger>
           <TabsTrigger value="historico">
             <History className="mr-1.5 size-3.5" />
@@ -318,41 +323,11 @@ export default async function PaginaProjetoUsuario({ params }: Props) {
           </Card>
         </TabsContent>
 
-        {/* Submissões (somente leitura + PDF) */}
+        {/* Envios (histórico com PDF e alterações) */}
         <TabsContent value="submissoes" className="mt-4">
           <Card>
             <CardContent className="p-5">
-              {(submissoes.data?.length ?? 0) === 0 ? (
-                <p className="text-muted-foreground py-6 text-center text-sm">
-                  Nenhuma submissão vinculada.
-                </p>
-              ) : (
-                <ul className="divide-border divide-y">
-                  {(submissoes.data ?? []).map((s) => (
-                    <li key={s.id} className="flex items-center gap-3 py-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium">{s.form_nome}</p>
-                        <p className="text-muted-foreground text-xs">
-                          <span className="font-mono">{s.protocolo}</span> · versão {s.form_versao} ·{' '}
-                          {s.autor_nome}
-                        </p>
-                      </div>
-                      <EtiquetaSubmissao valor={s.status} />
-                      <span className="text-muted-foreground hidden w-24 text-right text-xs sm:inline">
-                        {formatarData(s.submitted_at)}
-                      </span>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label="Baixar PDF"
-                        render={<a href={`/api/exportar/submissao?id=${s.id}`} />}
-                      >
-                        <Download className="size-4" />
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <ListaEnvios itens={envios} />
             </CardContent>
           </Card>
         </TabsContent>
