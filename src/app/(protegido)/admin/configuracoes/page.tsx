@@ -68,15 +68,16 @@ export default async function PaginaConfiguracoes() {
             <CardContent className="space-y-3">
               <Button className="w-full" render={<a href="/api/backup" download />}>
                 <Download className="size-4" />
-                Baixar backup geral (JSON)
+                Baixar backup completo (ZIP)
               </Button>
 
               <RestaurarBackup />
 
               <p className="text-muted-foreground text-xs">
-                Inclui secretarias, projetos, formulários e versões, envios, empresas, usuários,
-                links, notificações, histórico e configurações. Guarde o arquivo em local seguro — ele
-                contém dados sensíveis.
+                Backup completo em ZIP: <span className="font-mono">dados.json</span> (todas as
+                tabelas — secretarias, projetos, formulários, envios, empresas, usuários, links,
+                histórico e configurações) <strong>+ os anexos do Storage</strong>. Guarde em local
+                seguro — contém dados sensíveis.
               </p>
 
               <Alert>
@@ -84,8 +85,7 @@ export default async function PaginaConfiguracoes() {
                 <AlertTitle className="text-xs">Backup da infraestrutura</AlertTitle>
                 <AlertDescription className="text-xs">
                   Além deste, há backups automáticos diários (PITR nos planos pagos) do provedor em{' '}
-                  <span className="font-mono">Dashboard → Database → Backups</span>. O backup do
-                  sistema é uma cópia lógica dos dados (não inclui os arquivos do Storage).
+                  <span className="font-mono">Dashboard → Database → Backups</span>.
                 </AlertDescription>
               </Alert>
             </CardContent>

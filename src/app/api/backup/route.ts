@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { exigirAdmin } from '@/lib/auth';
 import { criarClienteServidor, criarClienteAdmin } from '@/lib/supabase/server';
+import { criarZip, type EntradaZip } from '@/lib/backup/zip';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 /**
  * Backup geral: exporta todas as tabelas de dados num único JSON, feito pela
@@ -58,7 +60,8 @@ async function dumpTabela(db: ClienteDinamico, tabela: string): Promise<unknown[
 export async function GET() {
   await exigirAdmin();
 
-  const admin = criarClienteAdmin() as unknown as ClienteDinamico;
+  const adminReal = criarClienteAdmin();
+  const admin = adminReal as unknown as ClienteDinamico;
 
   const tabelas: Record<string, unknown[]> = {};
   let totalRegistros = 0;
@@ -74,34 +77,54 @@ export async function GET() {
   }
 
   const geradoEm = new Date().toISOString();
+
+  // Anexos do Storage (bucket `anexos`) — o que torna o backup completo.
+  const arquivos = (tabelas.arquivos ?? []) as Array<{ storage_path?: string }>;
+  const entradasArquivos: EntradaZip[] = [];
+  let anexosIncluidos = 0;
+  for (const a of arquivos) {
+    const path = a.storage_path;
+    if (!path) continue;
+    const { data, error } = await adminReal.storage.from('anexos').download(path);
+    if (error || !data) continue;
+    const bytes = new Uint8Array(await data.arrayBuffer());
+    entradasArquivos.push({ nome: `anexos/${path}`, dados: bytes });
+    anexosIncluidos++;
+  }
+
   const backup = {
     meta: {
       sistema: 'SMGO — Secretaria Municipal de Grandes Obras',
-      formato: 'backup-json',
-      versao: 1,
+      formato: 'backup-zip',
+      versao: 2,
       gerado_em: geradoEm,
       tabelas: TABELAS.length,
       registros: totalRegistros,
+      anexos: anexosIncluidos,
     },
     tabelas,
   };
 
-  const json = JSON.stringify(backup, null, 2);
+  const enc = new TextEncoder();
+  const zip = criarZip([
+    { nome: 'dados.json', dados: enc.encode(JSON.stringify(backup, null, 2)) },
+    ...entradasArquivos,
+  ]);
 
   // Auditoria pela sessão do admin (registrar_auditoria exige auth.uid()).
   const supabase = await criarClienteServidor();
   await supabase.rpc('registrar_auditoria', {
     p_acao: 'exportacao',
     p_entidade: 'sistema',
-    p_descricao: `Backup geral gerado (${TABELAS.length} tabelas, ${totalRegistros} registros).`,
+    p_descricao: `Backup completo gerado (${TABELAS.length} tabelas, ${totalRegistros} registros, ${anexosIncluidos} anexo(s)).`,
   });
 
-  const nomeArquivo = `backup-smgo-${geradoEm.slice(0, 10)}.json`;
+  const nomeArquivo = `backup-smgo-${geradoEm.slice(0, 10)}.zip`;
 
-  return new NextResponse(json, {
+  return new NextResponse(Buffer.from(zip), {
     status: 200,
     headers: {
-      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Type': 'application/zip',
       'Content-Disposition': `attachment; filename="${nomeArquivo}"`,
       'Cache-Control': 'no-store',
     },

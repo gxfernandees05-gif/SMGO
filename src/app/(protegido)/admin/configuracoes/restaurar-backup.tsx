@@ -42,21 +42,8 @@ export function RestaurarBackup() {
     setPendente(true);
     setResultados(null);
     try {
-      const texto = await arquivo.text();
-      let json: unknown;
-      try {
-        json = JSON.parse(texto);
-      } catch {
-        toast.error('O arquivo não é um JSON válido.');
-        setPendente(false);
-        return;
-      }
-
-      const resp = await fetch('/api/backup/restaurar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(json),
-      });
+      // Envia o arquivo bruto: o servidor entende ZIP (completo) ou JSON.
+      const resp = await fetch('/api/backup/restaurar', { method: 'POST', body: arquivo });
       const dados = await resp.json();
 
       if (!resp.ok) {
@@ -66,7 +53,8 @@ export function RestaurarBackup() {
       }
 
       setResultados(dados.resultados as Resultado[]);
-      if (dados.ok) toast.success(`Restauração concluída: ${dados.totalGravados} registro(s).`);
+      const anexos = dados.anexosRestaurados ? `, ${dados.anexosRestaurados} anexo(s)` : '';
+      if (dados.ok) toast.success(`Restauração concluída: ${dados.totalGravados} registro(s)${anexos}.`);
       else toast.error('Restauração concluída, mas com falhas em algumas tabelas.');
     } catch {
       toast.error('Erro ao restaurar o backup.');
@@ -111,7 +99,7 @@ export function RestaurarBackup() {
           <Input
             id="bk-arquivo"
             type="file"
-            accept="application/json,.json"
+            accept=".zip,.json,application/zip,application/json"
             onChange={(e) => setArquivo(e.target.files?.[0] ?? null)}
           />
         </div>
