@@ -11,7 +11,6 @@ import {
   ClipboardList,
   Inbox,
   Map,
-  Link2,
   CalendarClock,
 } from 'lucide-react';
 
@@ -60,7 +59,6 @@ export const NAVEGACAO_ADMIN: GrupoNavegacao[] = [
       { titulo: 'Projetos e obras', href: '/admin/projetos', icone: FolderKanban },
       { titulo: 'Submissões', href: '/admin/submissoes', icone: Inbox },
       { titulo: 'Formulários', href: '/admin/formularios', icone: FileStack },
-      { titulo: 'Links públicos', href: '/admin/links', icone: Link2 },
       { titulo: 'Coletas', href: '/admin/coletas', icone: CalendarClock },
     ],
   },
