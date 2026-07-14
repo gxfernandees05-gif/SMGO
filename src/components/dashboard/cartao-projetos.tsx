@@ -73,11 +73,11 @@ export function CartaoProjetos({
                   'focus-visible:ring-ring flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg outline-none transition hover:scale-105 focus-visible:ring-2',
                   TONS[tom],
                 )}
-              />
+              >
+                <Icone className="size-4" />
+              </button>
             }
-          >
-            <Icone className="size-4" />
-          </DialogTrigger>
+          />
 
           <DialogContent className="sm:max-w-lg">
             <DialogHeader>
