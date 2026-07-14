@@ -194,7 +194,8 @@
       "Bash(git commit -q -m 'Dashboard para todos: /dashboard escopado por secretaria \\(RLS\\) *)",
       "Bash(git commit -q -m 'Preenchimento: '\\\\''Atualizar'\\\\'' pre-preenche o formulario anterior + historico de envios com diff *)",
       "Bash(git commit -q -m 'Preenchimento: agrupa acoes por projeto \\(um cartao por projeto com Atualizar/Avancar\\) *)",
-      "Bash(git commit -q -m 'Novo projeto: usuario escolhe a fase inicial \\(Planejamento/Licitacao/Execucao\\) conforme coletas abertas *)"
+      "Bash(git commit -q -m 'Novo projeto: usuario escolhe a fase inicial \\(Planejamento/Licitacao/Execucao\\) conforme coletas abertas *)",
+      "Bash(git commit -q -m 'Novo projeto: cartao unico que abre seletor com 3 cards de fase \\(mais limpo\\) *)"
     ],
     "additionalDirectories": [
       "c:\\Users\\gxfer\\SMGO\\src\\lib"

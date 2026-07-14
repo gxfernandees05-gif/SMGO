@@ -1,18 +1,9 @@
 import Link from 'next/link';
-import {
-  ArrowRight,
-  CalendarClock,
-  ClipboardList,
-  FolderKanban,
-  Gavel,
-  HardHat,
-  Plus,
-  RefreshCw,
-  type LucideIcon,
-} from 'lucide-react';
+import { ArrowRight, CalendarClock, ClipboardList, FolderKanban, RefreshCw } from 'lucide-react';
 
 import { CabecalhoPagina } from '@/components/comum/cabecalho-pagina';
 import { EstadoVazio } from '@/components/comum/estado-vazio';
+import { NovoProjetoDialog, type FaseNovoProjeto } from '@/components/formularios/novo-projeto-dialog';
 import { criarClienteServidor } from '@/lib/supabase/server';
 import { exigirUsuario } from '@/lib/auth';
 import { formatarData } from '@/lib/formatadores';
@@ -24,11 +15,6 @@ const ROTULO_FASE: Record<string, string> = {
   planejamento: 'Planejamento',
   licitacao: 'Licitação',
   execucao: 'Execução',
-};
-const ICONE_FASE: Record<string, LucideIcon> = {
-  planejamento: ClipboardList,
-  licitacao: Gavel,
-  execucao: HardHat,
 };
 
 type Acao = {
@@ -85,14 +71,21 @@ export default async function PaginaFormularios() {
   const coletaPorFase = new Map(abertas.map((c) => [c.fase_alvo, c]));
   const formPorFase = new Map((forms.data ?? []).map((f) => [f.fase_alvo, f]));
 
-  // Novo projeto: o usuário escolhe a fase inicial entre as que têm coleta
-  // aberta (um projeto pode já nascer em Licitação ou Execução).
-  const novasFases = ORDEM_FASES.map((fase) => {
+  // Novo projeto: um card por fase no seletor (Planejamento/Licitação/Execução).
+  // O projeto nasce na fase escolhida; fases sem coleta aberta ficam desabilitadas.
+  const fasesNovo: FaseNovoProjeto[] = ORDEM_FASES.map((fase) => {
     const form = formPorFase.get(fase);
     const coleta = coletaPorFase.get(fase);
-    if (!form || !coleta) return null;
-    return { fase, slug: form.slug, fechaEm: coleta.fecha_em, dias: coleta.dias_restantes ?? 0 };
-  }).filter((f): f is NonNullable<typeof f> => f !== null);
+    return {
+      fase,
+      rotulo: ROTULO_FASE[fase] ?? fase,
+      slug: form?.slug ?? null,
+      aberto: Boolean(form && coleta),
+      fechaEm: coleta?.fecha_em ?? null,
+      dias: coleta?.dias_restantes ?? 0,
+    };
+  });
+  const temNovo = fasesNovo.some((f) => f.aberto);
 
   // Uma tarefa por projeto, com as ações disponíveis agrupadas.
   const projetosTarefas: ProjetoTarefa[] = [];
@@ -140,7 +133,7 @@ export default async function PaginaFormularios() {
   // Mais urgentes primeiro.
   projetosTarefas.sort((a, b) => a.urgencia - b.urgencia);
 
-  const nada = novasFases.length === 0 && projetosTarefas.length === 0;
+  const nada = !temNovo && projetosTarefas.length === 0;
 
   return (
     <>
@@ -161,51 +154,8 @@ export default async function PaginaFormularios() {
         />
       ) : (
         <div className="space-y-5">
-          {/* Novo projeto: escolha da fase inicial */}
-          {novasFases.length > 0 && (
-            <div className="rounded-xl border p-4">
-              <div className="mb-3 flex items-center gap-3">
-                <div className="bg-muted text-muted-foreground flex size-10 shrink-0 items-center justify-center rounded-lg">
-                  <Plus className="size-5" />
-                </div>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold">Cadastrar novo projeto</p>
-                  <p className="text-muted-foreground truncate text-xs">
-                    Escolha a fase em que o projeto se encontra atualmente.
-                  </p>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                {novasFases.map((f) => {
-                  const Icone = ICONE_FASE[f.fase] ?? ClipboardList;
-                  return (
-                    <Link
-                      key={f.fase}
-                      href={`/formularios/${f.slug}`}
-                      className="group bg-card hover:border-primary/30 hover:bg-accent/40 flex flex-col gap-2 rounded-lg border px-3 py-2.5 transition-colors sm:flex-row sm:items-center sm:gap-3"
-                    >
-                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                        <div className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-md">
-                          <Icone className="size-4" />
-                        </div>
-                        <span className="truncate text-sm font-medium">
-                          Iniciar em {ROTULO_FASE[f.fase] ?? f.fase}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-3 pl-[42px] sm:justify-end sm:pl-0">
-                        <Prazo fechaEm={f.fechaEm} dias={f.dias} />
-                        <span className="text-primary inline-flex shrink-0 items-center gap-1 text-sm font-medium">
-                          Preencher
-                          <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-                        </span>
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          {/* Novo projeto: um cartão que abre o seletor de fase */}
+          {temNovo && <NovoProjetoDialog fases={fasesNovo} />}
 
           {/* Um cartão por projeto, com as ações agrupadas */}
           {projetosTarefas.length > 0 && (
