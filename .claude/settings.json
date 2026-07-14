@@ -208,7 +208,9 @@
       "Bash(git commit -q -m 'Configuracoes: backup geral pelo sistema \\(rota /api/backup em JSON, admin\\) *)",
       "Bash(git commit -q -m 'Configuracoes: restauracao de backup \\(importar JSON, merge por upsert, admin\\) *)",
       "Bash(git commit -q -m 'Backup completo: ZIP com dados.json + anexos do Storage; restauracao reenvia anexos *)",
-      "Bash(git commit -q -m 'Navegacao: remove a aba '\\\\''Links publicos'\\\\'' \\(nao sera mais utilizada\\) *)"
+      "Bash(git commit -q -m 'Navegacao: remove a aba '\\\\''Links publicos'\\\\'' \\(nao sera mais utilizada\\) *)",
+      "Bash(node -e \"const p=require\\('./package.json'\\);const d={...p.dependencies,...p.devDependencies};const pick=['next','react','typescript','tailwindcss','@supabase/supabase-js','@tanstack/react-query','react-hook-form','zod','recharts','leaflet','react-leaflet','jspdf','resend','@base-ui/react','shadcn','sonner','pg'];for\\(const k of pick\\){if\\(d[k]\\)console.log\\(k.padEnd\\(26\\),d[k]\\);}\")",
+      "Bash(git commit -q -m 'Login: fundo em 90% *)"
     ],
     "additionalDirectories": [
       "c:\\Users\\gxfer\\SMGO\\src\\lib"
