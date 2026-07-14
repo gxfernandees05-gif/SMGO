@@ -61,6 +61,14 @@ export async function salvarRascunho(entrada: {
   const campos = todosOsCampos(schema);
   const limpos = limparCamposOcultos(campos, entrada.dados);
   const dados = normalizarDados(schema, limpos);
+
+  // Não-admin: a secretaria é sempre a do próprio perfil. Sobrescreve qualquer
+  // valor enviado pelo cliente antes de derivar os vínculos — impede forjar.
+  if (perfil.role !== 'admin' && perfil.secretaria_id) {
+    const campoSec = campos.find((c) => c.config.fonte === 'secretarias');
+    if (campoSec) (dados as Record<string, unknown>)[campoSec.chave] = perfil.secretaria_id;
+  }
+
   const vinculos = extrairVinculos(schema, dados);
 
   if (entrada.submissionId) {

@@ -37,6 +37,11 @@ type Props = {
   dadosIniciais?: ValoresFormulario;
   projetoId?: string | null;
   redirecionarPara?: string;
+  /**
+   * Quando definido, o campo de secretaria fica travado nesta opção — o usuário
+   * de secretaria não escolhe outra. O servidor também reforça isso.
+   */
+  secretariaTravada?: { id: string; rotulo: string } | null;
 };
 
 function Autosave({ estado, salvoEm }: { estado: string; salvoEm: Date | null }) {
@@ -78,8 +83,14 @@ export function FormularioGuiado({
   dadosIniciais,
   projetoId,
   redirecionarPara,
+  secretariaTravada,
 }: Props) {
   const router = useRouter();
+
+  // Campo de secretaria travado: exibe apenas a secretaria do próprio perfil.
+  const opcoesExternas = secretariaTravada
+    ? { secretarias: [{ valor: secretariaTravada.id, rotulo: secretariaTravada.rotulo }] }
+    : undefined;
   const [submissionId, setSubmissionId] = useState(submissionIdInicial);
   const [passo, setPasso] = useState(0);
   const [confirmando, setConfirmando] = useState(false);
@@ -210,6 +221,8 @@ export function FormularioGuiado({
                 control={control}
                 errors={errors}
                 caminhoBase={submissionId}
+                opcoesExternas={opcoesExternas}
+                desabilitado={Boolean(secretariaTravada) && campo.config.fonte === 'secretarias'}
               />
             ))}
           </div>

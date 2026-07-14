@@ -75,11 +75,22 @@ export default async function PaginaPreencherFormulario({ params }: Props) {
 
   const schema = versao.schema_snapshot as unknown as SchemaFormulario;
 
-  // Novo preenchimento: pré-seleciona a secretaria do usuário no campo de identificação.
+  // Pré-seleciona a secretaria do usuário no campo de identificação.
   const iniciais = { ...((rascunho?.dados ?? {}) as ValoresFormulario) };
-  if (!rascunho && perfil.secretaria_id) {
-    const campoSec = todosOsCampos(schema).find((c) => c.config.fonte === 'secretarias');
+  const campoSec = todosOsCampos(schema).find((c) => c.config.fonte === 'secretarias');
+
+  // Usuário de secretaria: o campo fica travado na própria secretaria.
+  let secretariaTravada: { id: string; rotulo: string } | null = null;
+  if (perfil.role !== 'admin' && perfil.secretaria_id) {
+    const { data: sec } = await supabase
+      .from('secretarias')
+      .select('sigla, nome')
+      .eq('id', perfil.secretaria_id)
+      .maybeSingle();
+    if (sec) secretariaTravada = { id: perfil.secretaria_id, rotulo: `${sec.sigla} — ${sec.nome}` };
     if (campoSec) iniciais[campoSec.chave] = perfil.secretaria_id;
+  } else if (!rascunho && perfil.secretaria_id && campoSec) {
+    iniciais[campoSec.chave] = perfil.secretaria_id;
   }
 
   return (
@@ -92,6 +103,7 @@ export default async function PaginaPreencherFormulario({ params }: Props) {
         schema={schema}
         submissionId={rascunho?.id}
         dadosIniciais={iniciais}
+        secretariaTravada={secretariaTravada}
         redirecionarPara="/formularios"
       />
     </div>

@@ -22,7 +22,7 @@ type Props = { params: Promise<{ projetoId: string; tipo: string }> };
 
 export default async function PaginaPreencherProjeto({ params }: Props) {
   const { projetoId, tipo } = await params;
-  await exigirUsuario();
+  const perfil = await exigirUsuario();
 
   if (tipo !== 'atualizar' && tipo !== 'proxima') notFound();
 
@@ -92,6 +92,17 @@ export default async function PaginaPreencherProjeto({ params }: Props) {
   const campoSec = todosOsCampos(schema).find((c) => c.config.fonte === 'secretarias');
   if (campoSec && projeto.secretaria_id) iniciais[campoSec.chave] = projeto.secretaria_id;
 
+  // Usuário de secretaria: campo de secretaria travado na secretaria do projeto.
+  let secretariaTravada: { id: string; rotulo: string } | null = null;
+  if (perfil.role !== 'admin' && projeto.secretaria_id) {
+    const { data: sec } = await supabase
+      .from('secretarias')
+      .select('sigla, nome')
+      .eq('id', projeto.secretaria_id)
+      .maybeSingle();
+    if (sec) secretariaTravada = { id: projeto.secretaria_id, rotulo: `${sec.sigla} — ${sec.nome}` };
+  }
+
   return (
     <div>
       {voltar}
@@ -109,6 +120,7 @@ export default async function PaginaPreencherProjeto({ params }: Props) {
         schema={schema}
         dadosIniciais={iniciais}
         projetoId={projeto.id}
+        secretariaTravada={secretariaTravada}
         redirecionarPara="/formularios"
       />
     </div>

@@ -4719,25 +4719,73 @@ where s.sigla = 'SMGO'
 on conflict (secretaria_id, nome) do nothing;
 
 -- -----------------------------------------------------------------------------
--- Bairros
+-- Bairros de Maricá (agrupados por distrito na coluna `regiao`).
+-- Remove os bairros do Rio semeados anteriormente — as referências viram NULL
+-- pela FK `on delete set null`. Só apaga os nomes conhecidos do seed antigo,
+-- preservando bairros cadastrados manualmente.
 -- -----------------------------------------------------------------------------
+delete from public.bairros where nome in (
+  'Copacabana', 'Ipanema', 'Botafogo', 'Tijuca', 'Méier', 'Madureira', 'Bangu',
+  'Campo Grande', 'Santa Cruz', 'Barra da Tijuca', 'Jacarepaguá', 'São Cristóvão',
+  'Penha', 'Ilha do Governador'
+);
+
 insert into public.bairros (nome, regiao) values
-  ('Centro',            'Central'),
-  ('Copacabana',        'Zona Sul'),
-  ('Ipanema',           'Zona Sul'),
-  ('Botafogo',          'Zona Sul'),
-  ('Tijuca',            'Zona Norte'),
-  ('Méier',             'Zona Norte'),
-  ('Madureira',         'Zona Norte'),
-  ('Bangu',             'Zona Oeste'),
-  ('Campo Grande',      'Zona Oeste'),
-  ('Santa Cruz',        'Zona Oeste'),
-  ('Barra da Tijuca',   'Zona Oeste'),
-  ('Jacarepaguá',       'Zona Oeste'),
-  ('São Cristóvão',     'Central'),
-  ('Penha',             'Zona Norte'),
-  ('Ilha do Governador','Zona Norte')
-on conflict (nome) do nothing;
+  -- 1º Distrito — Sede
+  ('Araçatiba',                '1º Distrito - Sede'),
+  ('Barra de Maricá',          '1º Distrito - Sede'),
+  ('Camburi',                  '1º Distrito - Sede'),
+  ('Caxito',                   '1º Distrito - Sede'),
+  ('Centro',                   '1º Distrito - Sede'),
+  ('Condado de Maricá',        '1º Distrito - Sede'),
+  ('Flamengo',                 '1º Distrito - Sede'),
+  ('Itapeba',                  '1º Distrito - Sede'),
+  ('Jacaroá',                  '1º Distrito - Sede'),
+  ('Lagarto',                  '1º Distrito - Sede'),
+  ('Marquês de Maricá',        '1º Distrito - Sede'),
+  ('Mumbuca',                  '1º Distrito - Sede'),
+  ('Parque Nanci',             '1º Distrito - Sede'),
+  ('Pilar',                    '1º Distrito - Sede'),
+  ('Pindobas',                 '1º Distrito - Sede'),
+  ('Ponta Grossa',             '1º Distrito - Sede'),
+  ('Restinga de Maricá',       '1º Distrito - Sede'),
+  ('Retiro',                   '1º Distrito - Sede'),
+  ('São José do Imbassaí',     '1º Distrito - Sede'),
+  ('Silvado',                  '1º Distrito - Sede'),
+  ('Ubatiba',                  '1º Distrito - Sede'),
+  ('Zacarias',                 '1º Distrito - Sede'),
+  -- 2º Distrito — Ponta Negra
+  ('Balneário Bambuí',         '2º Distrito - Ponta Negra'),
+  ('Bananal',                  '2º Distrito - Ponta Negra'),
+  ('Caju',                     '2º Distrito - Ponta Negra'),
+  ('Cordeirinho',              '2º Distrito - Ponta Negra'),
+  ('Espraiado',                '2º Distrito - Ponta Negra'),
+  ('Guaratiba',                '2º Distrito - Ponta Negra'),
+  ('Jaconé',                   '2º Distrito - Ponta Negra'),
+  ('Jardim Interlagos',        '2º Distrito - Ponta Negra'),
+  ('Manoel Ribeiro',           '2º Distrito - Ponta Negra'),
+  ('Pindobal',                 '2º Distrito - Ponta Negra'),
+  ('Ponta Negra',              '2º Distrito - Ponta Negra'),
+  ('Vale da Figueira',         '2º Distrito - Ponta Negra'),
+  -- 3º Distrito — Inoã
+  ('Calaboca',                 '3º Distrito - Inoã'),
+  ('Cassorotiba',              '3º Distrito - Inoã'),
+  ('Chácaras de Inoã',         '3º Distrito - Inoã'),
+  ('Inoã',                     '3º Distrito - Inoã'),
+  ('Santa Paula',              '3º Distrito - Inoã'),
+  ('Spar',                     '3º Distrito - Inoã'),
+  -- 4º Distrito — Itaipuaçu
+  ('Barroco',                  '4º Distrito - Itaipuaçu'),
+  ('Cajueiros',                '4º Distrito - Itaipuaçu'),
+  ('Itaocaia Valley',          '4º Distrito - Itaipuaçu'),
+  ('Jardim Atlântico Central', '4º Distrito - Itaipuaçu'),
+  ('Jardim Atlântico Leste',   '4º Distrito - Itaipuaçu'),
+  ('Jardim Atlântico Oeste',   '4º Distrito - Itaipuaçu'),
+  ('Morada das Águias',        '4º Distrito - Itaipuaçu'),
+  ('Praia de Itaipuaçu',       '4º Distrito - Itaipuaçu'),
+  ('Recanto de Itaipuaçu',     '4º Distrito - Itaipuaçu'),
+  ('Rincão Mimoso',            '4º Distrito - Itaipuaçu')
+on conflict (nome) do update set regiao = excluded.regiao, ativo = true;
 
 -- -----------------------------------------------------------------------------
 -- Empresas (CNPJs com dígito verificador válido)
