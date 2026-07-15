@@ -3064,13 +3064,12 @@ begin
 
   perform public._seed_campo(v_secao, p_versao, 0, 'secretaria_responsavel', 'Secretaria Responsável',
     'select', true, 'half', '{"fonte": "secretarias"}'::jsonb);
-  perform public._seed_campo(v_secao, p_versao, 1, 'responsavel_preenchimento', 'Responsável pelo Preenchimento',
+  perform public._seed_campo(v_secao, p_versao, 1, 'email_institucional', 'E-mail Institucional',
+    'email', false, 'half');
+  perform public._seed_campo(v_secao, p_versao, 2, 'responsavel_preenchimento', 'Responsável pelo Preenchimento',
     'texto', true, 'half');
-  perform public._seed_campo(v_secao, p_versao, 2, 'cargo', 'Cargo', 'texto', false, 'third');
-  perform public._seed_campo(v_secao, p_versao, 3, 'telefone', 'Telefone', 'telefone', false, 'third',
-    '{"mascara": "(00) 00000-0000"}'::jsonb);
-  perform public._seed_campo(v_secao, p_versao, 4, 'email', 'E-mail', 'email', false, 'third');
-  perform public._seed_campo(v_secao, p_versao, 5, 'data_preenchimento', 'Data de preenchimento',
+  perform public._seed_campo(v_secao, p_versao, 3, 'matricula', 'Matrícula', 'texto', false, 'half');
+  perform public._seed_campo(v_secao, p_versao, 4, 'data_preenchimento', 'Data de preenchimento',
     'data', true, 'half');
 
   return v_secao;
@@ -3115,7 +3114,7 @@ begin
 
   perform public._seed_campo(v_secao, v_versao, 0, 'nome_projeto', 'Nome do Projeto',
     'texto', true, 'full', '{"maxLength": 200}'::jsonb, null, 'nome');
-  perform public._seed_campo(v_secao, v_versao, 1, 'objetivo_projeto', 'Objetivo do Projeto',
+  perform public._seed_campo(v_secao, v_versao, 1, 'objetivo_projeto', 'Objeto do Projeto',
     'texto_longo', false, 'full', '{"maxLength": 2000}'::jsonb, null, 'objetivo');
   perform public._seed_campo(v_secao, v_versao, 2, 'endereco_referencia', 'Endereço / Ponto de Referência',
     'texto', false, 'full', '{}'::jsonb, null, 'endereco');
@@ -3185,7 +3184,7 @@ begin
   perform public._seed_campo(v_secao, v_versao, 1, 'previsao_inicio_licitacao',
     'Previsão para início da licitação', 'data', false, 'third');
   perform public._seed_campo(v_secao, v_versao, 2, 'previsao_inicio_obra',
-    'Previsão para início da obra', 'data', false, 'third');
+    'Previsão para início da execução', 'data', false, 'third');
 
   -- 5. Recursos
   v_secao := public._seed_secao(v_versao, 4, 'Recursos');
@@ -3367,13 +3366,13 @@ begin
     'data', false, 'half');
   -- Sem mapeia_projeto: é uma PREVISÃO. Só o Formulário 03 grava
   -- projetos.data_inicio, com a data em que a obra de fato começou.
-  perform public._seed_campo(v_secao, v_versao, 3, 'previsao_inicio_obra', 'Previsão de início da obra',
+  perform public._seed_campo(v_secao, v_versao, 3, 'previsao_inicio_obra', 'Previsão de início da execução',
     'data', false, 'half');
 
   -- 6. Situação
   v_secao := public._seed_secao(v_versao, 5, 'Situação');
   v_campo := public._seed_campo(v_secao, v_versao, 0, 'existe_recurso_inicio_obras',
-    'Existe recurso para início de obras?', 'radio', false, 'half', '{"colunas": 2}'::jsonb);
+    'Existe recurso para início da execução?', 'radio', false, 'half', '{"colunas": 2}'::jsonb);
   perform public._seed_opcoes(v_campo,
     '[{"valor": "nao", "rotulo": "Não"}, {"valor": "sim", "rotulo": "Sim"}]'::jsonb);
 
@@ -3424,7 +3423,7 @@ begin
   insert into public.forms (slug, nome, descricao, icone, fase_alvo, ordem)
   values (
     'obras-em-execucao',
-    'Formulário 03 — Obras em Execução',
+    'Formulário 03 — Projetos em Execução',
     'Monitoramento físico-financeiro, entraves e riscos das obras em andamento.',
     'HardHat',
     'execucao',
@@ -3460,7 +3459,7 @@ begin
     'cnpj', false, 'half', '{"mascara": "00.000.000/0000-00"}'::jsonb);
 
   -- 3. Situação da Obra
-  v_secao := public._seed_secao(v_versao, 2, 'Situação da Obra');
+  v_secao := public._seed_secao(v_versao, 2, 'Situação do Projeto');
 
   v_campo := public._seed_campo(v_secao, v_versao, 0, 'status_obra', 'Status',
     'radio', true, 'full', '{"colunas": 3}'::jsonb);
@@ -3561,21 +3560,10 @@ begin
     'texto_longo', false, 'full', '{"maxLength": 4000, "linhas": 5}'::jsonb,
     '{"campo": "risco", "operador": "diferente", "valor": "nenhum"}'::jsonb);
 
-  -- 9. Próximos Marcos
-  v_secao := public._seed_secao(v_versao, 8, 'Próximos Marcos');
-  perform public._seed_campo(v_secao, v_versao, 0, 'proxima_etapa', 'Próxima Etapa Relevante',
-    'texto', false, 'half');
-  perform public._seed_campo(v_secao, v_versao, 1, 'data_prevista_proxima_etapa', 'Data prevista',
-    'data', false, 'half');
-
-  -- 10. Observações gerais
-  v_secao := public._seed_secao(v_versao, 9, 'Observações Gerais');
+  -- 9. Observações gerais
+  v_secao := public._seed_secao(v_versao, 8, 'Observações Gerais');
   perform public._seed_campo(v_secao, v_versao, 0, 'observacoes', 'Observações gerais',
     'texto_longo', false, 'full', '{"maxLength": 4000, "linhas": 8}'::jsonb);
-  perform public._seed_campo(v_secao, v_versao, 1, 'registro_fotografico', 'Registro fotográfico',
-    'arquivo', false, 'full',
-    '{"accept": ["image/png", "image/jpeg", "application/pdf"], "multiplo": true, "maxArquivos": 10}'::jsonb,
-    null, null, 'Anexe fotos da obra (PNG, JPG ou PDF).');
 
   update public.form_versions
      set status          = 'publicada',
