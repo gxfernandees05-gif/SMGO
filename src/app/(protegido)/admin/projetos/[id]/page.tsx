@@ -42,6 +42,7 @@ import { ListaEnvios } from '@/components/projetos/lista-envios';
 import { montarHistoricoEnvios, type LinhaEnvio } from '@/lib/formularios/historico-envios';
 import type { SchemaFormulario, ValoresFormulario } from '@/lib/formularios/tipos';
 import { FormulariosProjeto } from './formularios-projeto';
+import { AcoesSituacaoProjeto } from './acoes-situacao';
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -145,8 +146,9 @@ export default async function PaginaDetalheProjeto({ params }: Props) {
         titulo={projeto.nome}
         descricao={projeto.objetivo ?? undefined}
         acoes={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <FormulariosProjeto projetoId={projeto.id} fase={projeto.fase} />
+            <AcoesSituacaoProjeto projetoId={projeto.id} projetoNome={projeto.nome} />
             <Badge variant="outline" className="font-mono">
               {projeto.codigo}
             </Badge>

@@ -220,7 +220,8 @@
       "Bash(git commit -q -m 'Mapa no formulario: ao marcar ponto, preenche o endereco com a rua \\(reverse geocoding OSM\\) *)",
       "Bash(git commit -q -m 'Mapa do formulario: basemap CARTO Positron \\(limpo, sem os picos\\) *)",
       "Bash(git commit -q -m 'Mapa do formulario: basemap CARTO Voyager \\(igual ao dashboard\\) *)",
-      "Bash(git commit -q -m 'PDF da submissao: layout no formato do formulario oficial \\(secoes numeradas, opcoes marcadas com caixinha\\) *)"
+      "Bash(git commit -q -m 'PDF da submissao: layout no formato do formulario oficial \\(secoes numeradas, opcoes marcadas com caixinha\\) *)",
+      "Bash(git commit -q -m 'Projetos: acao de situacao \\(Concluir/Paralisar/Cancelar\\) com ficha \\(data + motivo\\) *)"
     ],
     "additionalDirectories": [
       "c:\\Users\\gxfer\\SMGO\\src\\lib"
