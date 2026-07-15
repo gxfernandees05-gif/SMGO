@@ -1,4 +1,4 @@
-import { Database, Download, HardDriveDownload, Info, ShieldCheck } from 'lucide-react';
+import { BookOpen, Database, Download, FileText, HardDriveDownload, Info, ShieldCheck } from 'lucide-react';
 
 import { CabecalhoPagina } from '@/components/comum/cabecalho-pagina';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -40,6 +40,24 @@ export default async function PaginaConfiguracoes() {
         </div>
 
         <div className="space-y-4">
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-1.5 text-sm font-medium">
+                <BookOpen className="size-4" />
+                Manual do sistema
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Documentação completa de todas as funções (usuário e admin), em PDF.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button className="w-full" variant="outline" render={<a href="/api/manual" download />}>
+                <FileText className="size-4" />
+                Baixar manual (PDF)
+              </Button>
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-1.5 text-sm font-medium">
