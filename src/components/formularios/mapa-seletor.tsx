@@ -30,8 +30,10 @@ export function MapaSeletor({ valor, onChange }: Props) {
   return (
     <MapContainer center={[centro.lat, centro.lng]} zoom={valor ? 15 : 11} className="h-64 w-full">
       <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+        url="https://{s}.basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}{r}.png"
+        subdomains="abcd"
+        maxZoom={20}
       />
       <CapturaCliques onChange={onChange} />
       {valor && <Marker position={[valor.lat, valor.lng]} icon={iconePadrao()} />}
