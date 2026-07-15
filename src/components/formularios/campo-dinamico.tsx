@@ -45,6 +45,8 @@ type Props = {
    * formulário usa para vincular automaticamente o campo de empresa.
    */
   aoEncontrarEmpresa?: (empresaId: string) => void;
+  /** Chamado com a rua ao marcar um ponto no mapa (preenche o endereço). */
+  aoResolverEndereco?: (endereco: string) => void;
 };
 
 const CLASSES_LARGURA: Record<CampoFormulario['largura'], string> = {
@@ -143,6 +145,7 @@ export function CampoDinamico({
   opcoesExternas,
   permitirCriarEmpresa,
   aoEncontrarEmpresa,
+  aoResolverEndereco,
 }: Props) {
   const erro = errors[campo.chave];
   const opcaoLivre = campo.opcoes.find((o) => o.permite_texto_livre);
@@ -436,6 +439,7 @@ export function CampoDinamico({
                   valor={(field.value as Coordenadas | null) ?? null}
                   onChange={field.onChange}
                   desabilitado={desabilitado}
+                  aoEndereco={aoResolverEndereco}
                 />
               );
 

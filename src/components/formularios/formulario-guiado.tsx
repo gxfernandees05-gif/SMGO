@@ -142,6 +142,10 @@ export function FormularioGuiado({
 
   // Campo de empresa da seção (para o CNPJ preencher automaticamente).
   const campoEmpresa = camposVisiveis.find((c) => c.config.fonte === 'empresas');
+  // Campo de endereço (para o mapa preencher a rua ao marcar o ponto).
+  const campoEndereco = camposVisiveis.find(
+    (c) => c.chave === 'endereco_referencia' || c.mapeia_projeto === 'endereco',
+  );
 
   const ehUltimo = passo === total - 1;
 
@@ -241,6 +245,11 @@ export function FormularioGuiado({
                 aoEncontrarEmpresa={
                   campo.tipo === 'cnpj' && campoEmpresa
                     ? (id) => setValue(campoEmpresa.chave, id, { shouldValidate: true, shouldDirty: true })
+                    : undefined
+                }
+                aoResolverEndereco={
+                  campo.tipo === 'coordenadas' && campoEndereco
+                    ? (end) => setValue(campoEndereco.chave, end, { shouldValidate: true, shouldDirty: true })
                     : undefined
                 }
               />
