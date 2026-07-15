@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, CalendarClock } from 'lucide-react';
 
-import { FormularioGuiado } from '@/components/formularios/formulario-guiado';
+import { AberturaPreenchimento } from '@/components/formularios/abertura-preenchimento';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { criarClienteServidor } from '@/lib/supabase/server';
@@ -74,10 +74,11 @@ export default async function PaginaPreencherFormulario({ params }: Props) {
     .maybeSingle();
 
   const schema = versao.schema_snapshot as unknown as SchemaFormulario;
-
-  // Pré-seleciona a secretaria do usuário no campo de identificação.
-  const iniciais = { ...((rascunho?.dados ?? {}) as ValoresFormulario) };
   const campoSec = todosOsCampos(schema).find((c) => c.config.fonte === 'secretarias');
+
+  // Valores para um preenchimento novo (sem rascunho): pré-seleciona a secretaria.
+  const iniciaisFresh: ValoresFormulario = {};
+  if (campoSec && perfil.secretaria_id) iniciaisFresh[campoSec.chave] = perfil.secretaria_id;
 
   // Usuário de secretaria: o campo fica travado na própria secretaria.
   let secretariaTravada: { id: string; rotulo: string } | null = null;
@@ -88,21 +89,18 @@ export default async function PaginaPreencherFormulario({ params }: Props) {
       .eq('id', perfil.secretaria_id)
       .maybeSingle();
     if (sec) secretariaTravada = { id: perfil.secretaria_id, rotulo: `${sec.sigla} — ${sec.nome}` };
-    if (campoSec) iniciais[campoSec.chave] = perfil.secretaria_id;
-  } else if (!rascunho && perfil.secretaria_id && campoSec) {
-    iniciais[campoSec.chave] = perfil.secretaria_id;
   }
 
   return (
     <div>
       {voltar}
-      <FormularioGuiado
+      <AberturaPreenchimento
+        rascunho={rascunho ? { id: rascunho.id, dados: (rascunho.dados ?? {}) as ValoresFormulario } : null}
+        iniciaisFresh={iniciaisFresh}
         formId={form.id}
         formVersionId={versao.id}
         formNome={form.nome}
         schema={schema}
-        submissionId={rascunho?.id}
-        dadosIniciais={iniciais}
         secretariaTravada={secretariaTravada}
         redirecionarPara="/formularios"
       />

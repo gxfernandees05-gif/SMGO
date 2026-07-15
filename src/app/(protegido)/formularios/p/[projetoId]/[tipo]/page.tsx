@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, CalendarClock } from 'lucide-react';
 
-import { FormularioGuiado } from '@/components/formularios/formulario-guiado';
+import { AberturaPreenchimento } from '@/components/formularios/abertura-preenchimento';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { criarClienteServidor } from '@/lib/supabase/server';
@@ -86,7 +86,7 @@ export default async function PaginaPreencherProjeto({ params }: Props) {
     );
   }
 
-  // Rascunho em andamento (continua de onde parou) tem prioridade.
+  // Rascunho em andamento do usuário (a escolha continuar/excluir é do cliente).
   const { data: rascunho } = await supabase
     .from('submissions')
     .select('id, dados')
@@ -95,12 +95,10 @@ export default async function PaginaPreencherProjeto({ params }: Props) {
     .eq('status', 'rascunho')
     .maybeSingle();
 
-  let iniciais: ValoresFormulario;
-  if (rascunho) {
-    iniciais = { ...((rascunho.dados ?? {}) as ValoresFormulario) };
-  } else if (tipo === 'atualizar') {
-    // Atualizar: pré-preenche com o ÚLTIMO envio desta fase (todos os campos),
-    // para o usuário só ajustar o que mudou.
+  // Valores para um preenchimento novo (sem rascunho).
+  let iniciaisFresh: ValoresFormulario;
+  if (tipo === 'atualizar') {
+    // Atualizar: pré-preenche com o ÚLTIMO envio desta fase (todos os campos).
     const { data: ultima } = await supabase
       .from('submissions')
       .select('dados')
@@ -112,19 +110,19 @@ export default async function PaginaPreencherProjeto({ params }: Props) {
       .maybeSingle();
 
     if (ultima?.dados) {
-      iniciais = { ...(ultima.dados as ValoresFormulario) };
+      iniciaisFresh = { ...(ultima.dados as ValoresFormulario) };
     } else {
       const { data: prefill } = await supabase.rpc('prefill_informacoes_gerais', { p_projeto_id: projetoId });
-      iniciais = { ...(prefill as ValoresFormulario | null) } as ValoresFormulario;
+      iniciaisFresh = { ...(prefill as ValoresFormulario | null) } as ValoresFormulario;
     }
   } else {
     // Avançar de fase: só as Informações Gerais migram para o formulário novo.
     const { data: prefill } = await supabase.rpc('prefill_informacoes_gerais', { p_projeto_id: projetoId });
-    iniciais = { ...(prefill as ValoresFormulario | null) } as ValoresFormulario;
+    iniciaisFresh = { ...(prefill as ValoresFormulario | null) } as ValoresFormulario;
   }
 
   const campoSec = todosOsCampos(schema).find((c) => c.config.fonte === 'secretarias');
-  if (campoSec && projeto.secretaria_id) iniciais[campoSec.chave] = projeto.secretaria_id;
+  if (campoSec && projeto.secretaria_id) iniciaisFresh[campoSec.chave] = projeto.secretaria_id;
 
   // Usuário de secretaria: campo de secretaria travado na secretaria do projeto.
   let secretariaTravada: { id: string; rotulo: string } | null = null;
@@ -149,13 +147,13 @@ export default async function PaginaPreencherProjeto({ params }: Props) {
             : 'As Informações Gerais já vêm preenchidas.'}
         </AlertDescription>
       </Alert>
-      <FormularioGuiado
+      <AberturaPreenchimento
+        rascunho={rascunho ? { id: rascunho.id, dados: (rascunho.dados ?? {}) as ValoresFormulario } : null}
+        iniciaisFresh={iniciaisFresh}
         formId={form.id}
         formVersionId={versao.id}
         formNome={form.nome}
         schema={schema}
-        submissionId={rascunho?.id}
-        dadosIniciais={iniciais}
         projetoId={projeto.id}
         secretariaTravada={secretariaTravada}
         redirecionarPara="/formularios"

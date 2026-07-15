@@ -215,7 +215,8 @@
       "Bash(file formularios/*)",
       "Bash(git commit -q -m 'Formularios: atualiza estrutura oficial \\(identificacao com E-mail Institucional/Matricula; Objeto do Projeto; inicio da execucao; Form 03 sem Proximos Marcos/Registro fotografico, '\\\\''Projetos em Execucao'\\\\''\\) *)",
       "Bash(git commit -q -m 'UI: Select trunca rotulo longo \\(min-w-0\\) — nao ultrapassa mais o dialogo *)",
-      "Bash(git commit -q -m 'Preenchimento: data de preenchimento sempre hoje e nao editavel *)"
+      "Bash(git commit -q -m 'Preenchimento: data de preenchimento sempre hoje e nao editavel *)",
+      "Bash(git commit -q -m 'Preenchimento: rascunho existente oferece continuar ou excluir e comecar de novo *)"
     ],
     "additionalDirectories": [
       "c:\\Users\\gxfer\\SMGO\\src\\lib"
