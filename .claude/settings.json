@@ -213,7 +213,8 @@
       "Bash(git commit -q -m 'Login: fundo em 90% *)",
       "Bash(git commit -q -m 'Login: fundo em 50% *)",
       "Bash(file formularios/*)",
-      "Bash(git commit -q -m 'Formularios: atualiza estrutura oficial \\(identificacao com E-mail Institucional/Matricula; Objeto do Projeto; inicio da execucao; Form 03 sem Proximos Marcos/Registro fotografico, '\\\\''Projetos em Execucao'\\\\''\\) *)"
+      "Bash(git commit -q -m 'Formularios: atualiza estrutura oficial \\(identificacao com E-mail Institucional/Matricula; Objeto do Projeto; inicio da execucao; Form 03 sem Proximos Marcos/Registro fotografico, '\\\\''Projetos em Execucao'\\\\''\\) *)",
+      "Bash(git commit -q -m 'UI: Select trunca rotulo longo \\(min-w-0\\) — nao ultrapassa mais o dialogo *)"
     ],
     "additionalDirectories": [
       "c:\\Users\\gxfer\\SMGO\\src\\lib"
