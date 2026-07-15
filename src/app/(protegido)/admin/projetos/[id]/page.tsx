@@ -42,7 +42,7 @@ import { ListaEnvios } from '@/components/projetos/lista-envios';
 import { montarHistoricoEnvios, type LinhaEnvio } from '@/lib/formularios/historico-envios';
 import type { SchemaFormulario, ValoresFormulario } from '@/lib/formularios/tipos';
 import { FormulariosProjeto } from './formularios-projeto';
-import { AcoesSituacaoProjeto } from './acoes-situacao';
+import { AcoesSituacaoProjeto } from '@/components/projetos/acoes-situacao';
 
 type Props = { params: Promise<{ id: string }> };
 

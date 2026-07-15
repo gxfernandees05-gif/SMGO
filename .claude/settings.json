@@ -221,7 +221,10 @@
       "Bash(git commit -q -m 'Mapa do formulario: basemap CARTO Positron \\(limpo, sem os picos\\) *)",
       "Bash(git commit -q -m 'Mapa do formulario: basemap CARTO Voyager \\(igual ao dashboard\\) *)",
       "Bash(git commit -q -m 'PDF da submissao: layout no formato do formulario oficial \\(secoes numeradas, opcoes marcadas com caixinha\\) *)",
-      "Bash(git commit -q -m 'Projetos: acao de situacao \\(Concluir/Paralisar/Cancelar\\) com ficha \\(data + motivo\\) *)"
+      "Bash(git commit -q -m 'Projetos: acao de situacao \\(Concluir/Paralisar/Cancelar\\) com ficha \\(data + motivo\\) *)",
+      "Bash(cp \"src/app/\\(protegido\\)/admin/projetos/[id]/acoes-situacao.tsx\" \"src/components/projetos/acoes-situacao.tsx\")",
+      "Bash(rm \"src/app/\\(protegido\\)/admin/projetos/[id]/acoes-situacao.tsx\")",
+      "Bash(git commit -q -m 'Situacao do projeto: funcao SECURITY DEFINER \\(admin ou secretaria do projeto\\); ficha tambem em /projetos *)"
     ],
     "additionalDirectories": [
       "c:\\Users\\gxfer\\SMGO\\src\\lib"

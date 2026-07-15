@@ -38,6 +38,7 @@ import {
 } from '@/lib/formatadores';
 import { RespostasFormulario } from '@/components/projetos/respostas-formulario';
 import { ListaEnvios } from '@/components/projetos/lista-envios';
+import { AcoesSituacaoProjeto } from '@/components/projetos/acoes-situacao';
 import { montarHistoricoEnvios, type LinhaEnvio } from '@/lib/formularios/historico-envios';
 import type { SchemaFormulario, ValoresFormulario } from '@/lib/formularios/tipos';
 
@@ -141,9 +142,12 @@ export default async function PaginaProjetoUsuario({ params }: Props) {
         titulo={projeto.nome}
         descricao={projeto.objetivo ?? undefined}
         acoes={
-          <Badge variant="outline" className="font-mono">
-            {projeto.codigo}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <AcoesSituacaoProjeto projetoId={projeto.id} projetoNome={projeto.nome} />
+            <Badge variant="outline" className="font-mono">
+              {projeto.codigo}
+            </Badge>
+          </div>
         }
       />
 
