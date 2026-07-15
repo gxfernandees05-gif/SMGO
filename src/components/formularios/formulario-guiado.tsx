@@ -98,6 +98,13 @@ export function FormularioGuiado({
 
   const esquema = useMemo(() => construirEsquema(schema), [schema]);
 
+  // Data de preenchimento é sempre a data de hoje (local) e não é editável.
+  const [hoje] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const iniciaisComData = { ...(dadosIniciais ?? {}), data_preenchimento: hoje } as ValoresFormulario;
+
   const {
     control,
     formState: { errors },
@@ -107,7 +114,7 @@ export function FormularioGuiado({
     trigger,
   } = useForm<Record<string, unknown>>({
     resolver: zodResolver(esquema as never),
-    defaultValues: valoresIniciais(schema, dadosIniciais),
+    defaultValues: valoresIniciais(schema, iniciaisComData),
     mode: 'onBlur',
   });
 
@@ -226,7 +233,10 @@ export function FormularioGuiado({
                 errors={errors}
                 caminhoBase={submissionId}
                 opcoesExternas={opcoesExternas}
-                desabilitado={Boolean(secretariaTravada) && campo.config.fonte === 'secretarias'}
+                desabilitado={
+                  (Boolean(secretariaTravada) && campo.config.fonte === 'secretarias') ||
+                  campo.chave === 'data_preenchimento'
+                }
                 permitirCriarEmpresa
                 aoEncontrarEmpresa={
                   campo.tipo === 'cnpj' && campoEmpresa
