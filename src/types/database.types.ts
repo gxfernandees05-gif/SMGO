@@ -1682,6 +1682,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      mudar_situacao_projeto: {
+        Args: {
+          p_projeto_id: string;
+          p_situacao: "planejamento" | "licitacao" | "execucao" | "concluido" | "paralisado" | "cancelado";
+          p_data: string;
+          p_motivo: string;
+        };
+        Returns: undefined;
+      };
       normalize_text: {
         Args: {
           input: string;

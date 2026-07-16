@@ -1,0 +1,56 @@
+# =============================================================================
+# SMGO — Postgres + aplicação
+#
+#   cp .env.example .env   (preencha as senhas e o SESSION_SECRET)
+#   npm run db:bundle      (gera supabase/bundle.sql, aplicado no 1º boot do banco)
+#   docker compose up -d --build
+#
+# O banco é inicializado UMA vez (volume vazio): roles → shim → bundle
+# (migrations + seed). Para reaplicar do zero: docker compose down -v.
+# =============================================================================
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: smgo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      SMGO_DB_PASSWORD: ${SMGO_DB_PASSWORD:?defina SMGO_DB_PASSWORD no .env}
+    volumes:
+      - dados-pg:/var/lib/postgresql
+      # Ordem alfabética = ordem de execução no primeiro boot.
+      # O sufixo `z` relabela para SELinux (Fedora/RHEL); inócuo onde não há SELinux.
+      - ./docker/initdb/01-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro,z
+      - ./scripts/dev/supabase-shim.sql:/docker-entrypoint-initdb.d/02-shim.sql:ro,z
+      - ./supabase/bundle.sql:/docker-entrypoint-initdb.d/03-bundle.sql:ro,z
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d smgo']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # Exposto só para administração local; remova em produção se não precisar.
+    ports:
+      - '127.0.0.1:5432:5432'
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://smgo:${SMGO_DB_PASSWORD}@db:5432/smgo
+      SESSION_SECRET: ${SESSION_SECRET:?defina SESSION_SECRET no .env}
+      UPLOADS_DIR: /dados/uploads
+      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM: ${RESEND_FROM:-}
+    volumes:
+      - uploads:/dados/uploads
+    ports:
+      - '3000:3000'
+
+volumes:
+  dados-pg:
+  uploads:

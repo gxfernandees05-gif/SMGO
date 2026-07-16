@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { exigirAdmin } from '@/lib/auth';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
 import { COLUNAS_SUBMISSOES, type LinhaSubmissao } from '@/lib/exportacao/colunas';
 import { gerarCsv } from '@/lib/exportacao/csv';
 import { gerarExcel } from '@/lib/exportacao/excel';
@@ -23,7 +23,7 @@ type Formato = keyof typeof FORMATOS;
 const LIMITE = 10000;
 
 export async function GET(req: NextRequest) {
-  await exigirAdmin();
+  const perfil = await exigirAdmin();
 
   const params = req.nextUrl.searchParams;
   const formato = (params.get('formato') ?? 'csv') as Formato;
@@ -31,42 +31,69 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ erro: 'Formato inválido.' }, { status: 400 });
   }
 
-  const supabase = await criarClienteServidor();
+  // Filtros dinâmicos: toda entrada vira parâmetro $n — nada é interpolado.
+  const where: string[] = [];
+  const valores: unknown[] = [];
 
-  let query = supabase.from('vw_submissoes_listagem').select('*').limit(LIMITE);
-
-  // Sanitizado: um termo com vírgula quebraria a expressão do `.or()`.
+  // Sanitizado para tirar os curingas do LIKE do termo digitado.
   const busca = sanitizarTermoBusca(params.get('busca') ?? '');
-  if (busca) query = query.or(`protocolo.ilike.%${busca}%,form_nome.ilike.%${busca}%`);
-
-  const status = comoStatusSubmissao(params.get('status'));
-  if (status) query = query.eq('status', status);
-
-  const form = params.get('form');
-  if (form) query = query.eq('form_id', form);
-
-  const autor = params.get('autor');
-  if (autor) query = query.eq('created_by', autor);
-
-  const projeto = params.get('projeto');
-  if (projeto) query = query.eq('projeto_id', projeto);
-
-  const de = comoData(params.get('de'));
-  if (de) query = query.gte('created_at', de);
-
-  const ate = comoData(params.get('ate'));
-  if (ate) query = query.lte('created_at', ate);
-
-  query = query
-    .order('submitted_at', { ascending: false, nullsFirst: false })
-    .order('created_at', { ascending: false });
-
-  const { data, error } = await query;
-  if (error) {
-    return NextResponse.json({ erro: error.message }, { status: 500 });
+  if (busca) {
+    valores.push(`%${busca}%`);
+    where.push(`(protocolo ilike $${valores.length} or form_nome ilike $${valores.length})`);
   }
 
-  const linhas = (data ?? []) as LinhaSubmissao[];
+  const status = comoStatusSubmissao(params.get('status'));
+  if (status) {
+    valores.push(status);
+    where.push(`status = $${valores.length}`);
+  }
+
+  const form = params.get('form');
+  if (form) {
+    valores.push(form);
+    where.push(`form_id = $${valores.length}`);
+  }
+
+  const autor = params.get('autor');
+  if (autor) {
+    valores.push(autor);
+    where.push(`created_by = $${valores.length}`);
+  }
+
+  const projeto = params.get('projeto');
+  if (projeto) {
+    valores.push(projeto);
+    where.push(`projeto_id = $${valores.length}`);
+  }
+
+  const de = comoData(params.get('de'));
+  if (de) {
+    valores.push(de);
+    where.push(`created_at >= $${valores.length}`);
+  }
+
+  const ate = comoData(params.get('ate'));
+  if (ate) {
+    valores.push(ate);
+    where.push(`created_at <= $${valores.length}`);
+  }
+
+  const sql = `
+    select *
+    from public.vw_submissoes_listagem
+    ${where.length ? `where ${where.join(' and ')}` : ''}
+    order by submitted_at desc nulls last, created_at desc
+    limit ${LIMITE}
+  `;
+
+  let linhas: LinhaSubmissao[];
+  try {
+    linhas = await comUsuario(perfil.id, (db) => db.todas<LinhaSubmissao>(sql, valores));
+  } catch (e) {
+    const mensagem = e instanceof Error ? e.message : 'Falha ao consultar as submissões.';
+    return NextResponse.json({ erro: mensagem }, { status: 500 });
+  }
+
   const meta = FORMATOS[formato];
   const dataArquivo = new Date().toISOString().slice(0, 10);
   const nomeArquivo = `submissoes-${dataArquivo}.${meta.ext}`;
@@ -83,11 +110,11 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  await supabase.rpc('registrar_auditoria', {
-    p_acao: 'exportacao',
-    p_entidade: 'submissoes',
-    p_descricao: `Exportou ${linhas.length} submissão(ões) em ${meta.ext.toUpperCase()}.`,
-  });
+  await comUsuario(perfil.id, (db) =>
+    db.exec("select public.registrar_auditoria('exportacao', 'submissoes', null, $1)", [
+      `Exportou ${linhas.length} submissão(ões) em ${meta.ext.toUpperCase()}.`,
+    ]),
+  );
 
   return new NextResponse(paraCorpoResposta(corpo), {
     status: 200,

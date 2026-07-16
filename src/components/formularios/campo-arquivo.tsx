@@ -1,11 +1,9 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
-import { nanoid } from 'nanoid';
+import { useRef, useState } from 'react';
 import { Upload, X, FileText, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { criarClienteNavegador } from '@/lib/supabase/client';
 import { formatarBytes } from '@/lib/formatadores';
 import type { ArquivoAnexado, ConfigCampo } from '@/lib/formularios/tipos';
 
@@ -25,18 +23,7 @@ type Props = {
   desabilitado?: boolean;
 };
 
-/** Remove acentos e caracteres que o Storage rejeita no nome do objeto. */
-const MARCAS_COMBINANTES = /[̀-ͯ]/g;
-
-function sanitizarNome(nome: string): string {
-  return nome
-    .normalize('NFD')
-    .replace(MARCAS_COMBINANTES, '')
-    .replace(/[^a-zA-Z0-9._-]/g, '_');
-}
-
 export function CampoArquivo({ valor, onChange, config, caminhoBase, desabilitado }: Props) {
-  const supabase = useMemo(() => criarClienteNavegador(), []);
   const inputRef = useRef<HTMLInputElement>(null);
   const [enviando, setEnviando] = useState(false);
 
@@ -66,20 +53,22 @@ export function CampoArquivo({ valor, onChange, config, caminhoBase, desabilitad
           continue;
         }
 
-        const caminho = `${caminhoBase}/${nanoid(12)}-${sanitizarNome(arquivo.name)}`;
+        // O servidor valida a permissão (dono do rascunho / token público),
+        // sanitiza o nome e devolve o caminho final.
+        const corpo = new FormData();
+        corpo.set('arquivo', arquivo);
+        corpo.set('base', caminhoBase);
 
-        const { error } = await supabase.storage.from('anexos').upload(caminho, arquivo, {
-          contentType: arquivo.type,
-          upsert: false,
-        });
+        const resposta = await fetch('/api/anexos', { method: 'POST', body: corpo });
+        const json = (await resposta.json().catch(() => ({}))) as { caminho?: string; erro?: string };
 
-        if (error) {
-          toast.error(`Falha ao enviar "${arquivo.name}": ${error.message}`);
+        if (!resposta.ok || !json.caminho) {
+          toast.error(`Falha ao enviar "${arquivo.name}": ${json.erro ?? 'erro inesperado'}`);
           continue;
         }
 
         novos.push({
-          storage_path: caminho,
+          storage_path: json.caminho,
           nome: arquivo.name,
           tamanho: arquivo.size,
           mime: arquivo.type,

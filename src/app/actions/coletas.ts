@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
 import { exigirAdmin } from '@/lib/auth';
 import type { ResultadoAcao } from './submissoes';
 
@@ -21,43 +21,38 @@ const criarSchema = z
 export type EntradaCriarColeta = z.infer<typeof criarSchema>;
 
 export async function criarColeta(entrada: EntradaCriarColeta): Promise<ResultadoAcao> {
-  await exigirAdmin();
+  const perfil = await exigirAdmin();
 
   const parsed = criarSchema.safeParse(entrada);
   if (!parsed.success) return { ok: false, erro: parsed.error.issues[0].message };
 
-  const supabase = await criarClienteServidor();
-  const { error } = await supabase.from('coletas').insert({
-    form_id: parsed.data.form_id,
-    nome: parsed.data.nome,
-    abre_em: parsed.data.abre_em,
-    fecha_em: parsed.data.fecha_em,
-  });
-
-  if (error) return { ok: false, erro: error.message };
-
-  await supabase.rpc('registrar_auditoria', {
-    p_acao: 'criacao',
-    p_entidade: 'coletas',
-    p_descricao: `Coleta "${parsed.data.nome}" criada.`,
-  });
+  try {
+    await comUsuario(perfil.id, async (db) => {
+      await db.exec(
+        'insert into public.coletas (form_id, nome, abre_em, fecha_em) values ($1, $2, $3, $4)',
+        [parsed.data.form_id, parsed.data.nome, parsed.data.abre_em, parsed.data.fecha_em],
+      );
+      await db.exec("select public.registrar_auditoria('criacao', 'coletas', null, $1)", [
+        `Coleta "${parsed.data.nome}" criada.`,
+      ]);
+    });
+  } catch (e) {
+    return { ok: false, erro: e instanceof Error ? e.message : 'Falha ao criar a coleta.' };
+  }
 
   revalidatePath('/admin/coletas');
   return { ok: true, dados: undefined };
 }
 
 export async function alternarColeta(id: string, ativo: boolean): Promise<ResultadoAcao> {
-  await exigirAdmin();
-  const supabase = await criarClienteServidor();
+  const perfil = await exigirAdmin();
 
-  const { data, error } = await supabase
-    .from('coletas')
-    .update({ ativo })
-    .eq('id', id)
-    .select('id');
+  // UPDATE barrado pelo RLS não lança erro: afeta 0 linhas. Checar sempre.
+  const afetadas = await comUsuario(perfil.id, (db) =>
+    db.exec('update public.coletas set ativo = $1 where id = $2', [ativo, id]),
+  );
 
-  if (error) return { ok: false, erro: error.message };
-  if (!data || data.length === 0) return { ok: false, erro: 'Coleta não encontrada.' };
+  if (afetadas === 0) return { ok: false, erro: 'Coleta não encontrada.' };
 
   revalidatePath('/admin/coletas');
   return { ok: true, dados: undefined };

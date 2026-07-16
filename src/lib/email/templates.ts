@@ -211,3 +211,52 @@ export function emailConviteLink(dados: ConviteLink): { assunto: string; html: s
 
   return { assunto: ctx.assunto(dados), html: envelope({ preheader: ctx.intro(dados).replace(/<[^>]+>/g, ''), corpo }), texto };
 }
+
+// -----------------------------------------------------------------------------
+// Redefinição de senha
+// -----------------------------------------------------------------------------
+export function emailRedefinicaoSenha(dados: { url: string; nome?: string | null }): {
+  assunto: string;
+  html: string;
+  texto: string;
+} {
+  const saudacao = dados.nome ? `Olá, ${escapar(dados.nome)}` : 'Olá';
+  const intro =
+    'Recebemos um pedido para redefinir a senha da sua conta no sistema da Secretaria Municipal de Grandes Obras. O link abaixo vale por <strong>1 hora</strong> e só pode ser usado uma vez.';
+
+  const corpo = `
+    ${etiqueta('Redefinição de senha')}
+    <h1 style="margin:16px 0 6px;font-family:Arial,Helvetica,sans-serif;font-size:21px;font-weight:bold;color:${COR.texto};line-height:1.3">Redefinir senha</h1>
+    <p style="margin:0 0 18px;font-family:Arial,Helvetica,sans-serif;font-size:15px;color:${COR.suave};line-height:1.6">${saudacao},</p>
+    <p style="margin:0 0 18px;font-family:Arial,Helvetica,sans-serif;font-size:15px;color:${COR.suave};line-height:1.6">${intro}</p>
+    ${botao(dados.url, 'Escolher nova senha')}
+    <p style="margin:16px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:${COR.tenue};line-height:1.6">
+      Se você não pediu a redefinição, ignore este e-mail — sua senha continua a mesma.
+    </p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:18px;border-top:1px solid ${COR.borda}">
+      <tr><td style="padding-top:14px">
+        <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:11px;color:${COR.tenue};line-height:1.6">
+          Se o botão não funcionar, copie e cole no navegador:<br>
+          <a href="${escapar(dados.url)}" style="color:${COR.botao};word-break:break-all">${escapar(dados.url)}</a>
+        </p>
+      </td></tr>
+    </table>`;
+
+  const texto = [
+    `${dados.nome ? `Olá, ${dados.nome}` : 'Olá'},`,
+    '',
+    'Recebemos um pedido para redefinir a senha da sua conta no sistema da Secretaria Municipal de Grandes Obras.',
+    'O link abaixo vale por 1 hora e só pode ser usado uma vez.',
+    '',
+    `Acesse: ${dados.url}`,
+    '',
+    'Se você não pediu a redefinição, ignore este e-mail — sua senha continua a mesma.',
+    'Secretaria Municipal de Grandes Obras — e-mail automático, não responda.',
+  ].join('\n');
+
+  return {
+    assunto: 'Redefinição de senha — SMGO',
+    html: envelope({ preheader: 'Link para redefinir sua senha (vale por 1 hora).', corpo }),
+    texto,
+  };
+}

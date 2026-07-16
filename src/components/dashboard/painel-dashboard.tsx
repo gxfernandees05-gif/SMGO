@@ -29,7 +29,9 @@ import {
   GraficoRankingSecretarias,
 } from '@/components/graficos/graficos-dashboard';
 import { MapaProjetosLazy } from '@/components/mapa/mapa-projetos-lazy';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import type { ProjetoMapa } from '@/components/mapa/mapa-projetos';
+import { comUsuario } from '@/lib/db';
+import { exigirUsuario } from '@/lib/auth';
 import {
   formatarMoedaCompacta,
   formatarNumero,
@@ -56,6 +58,54 @@ function SecaoTitulo({ children }: { children: React.ReactNode }) {
 
 export type ModoDashboard = 'admin' | 'secretaria';
 
+// Linhas das views (só os campos que o painel consome).
+type Resumo = {
+  total_submissoes: number;
+  total_rascunhos: number;
+  total_secretarias_ativas: number;
+  total_empresas_ativas: number;
+  valor_total_estimado: number;
+  valor_total_contratado: number;
+  valor_total_executado: number;
+  media_execucao_fisica: number;
+  media_execucao_financeira: number;
+  media_preenchimento: number;
+};
+
+type PorFase = { fase: string | null; total: number };
+type PorSecretaria = {
+  secretaria: string | null;
+  sigla: string | null;
+  total: number;
+  planejamento: number;
+  licitacao: number;
+  execucao: number;
+  concluido: number;
+};
+type PorRisco = { risco: string | null; total: number };
+type PorBairro = { bairro: string | null; total: number };
+type EvolucaoMensal = { competencia: string | null; projetos_criados: number; submissoes_enviadas: number };
+type RankingSecretaria = { sigla: string | null; nome: string | null; valor_total: number; media_execucao: number };
+type RankingEmpresa = {
+  id: string;
+  razao_social: string;
+  total_obras: number;
+  valor_total: number;
+  media_execucao: number;
+  obras_atrasadas: number;
+};
+type LinhaListagem = {
+  id: string;
+  codigo: string;
+  nome: string;
+  fase: string | null;
+  secretaria_sigla: string | null;
+  secretaria_nome: string | null;
+  dias_atraso: number | null;
+  risco: string | null;
+  ultima_atualizacao: string | null;
+};
+
 /**
  * Painel compartilhado. As views são `security_invoker`: o RLS já restringe os
  * dados à secretaria do usuário. No modo 'secretaria' escondemos os recortes
@@ -66,31 +116,35 @@ export async function PainelDashboard({ modo }: { modo: ModoDashboard }) {
   const ehAdmin = modo === 'admin';
   const hrefProjetos = ehAdmin ? '/admin/projetos' : '/projetos';
 
-  const supabase = await criarClienteServidor();
+  const perfil = await exigirUsuario();
 
-  const [resumo, porFase, porSecretaria, porRisco, porBairro, evolucao, rankingSecretarias, rankingEmpresas, mapa, listagem] =
-    await Promise.all([
-      supabase.from('vw_dashboard_resumo').select('*').single(),
-      supabase.from('vw_projetos_por_fase').select('*'),
-      supabase.from('vw_projetos_por_secretaria').select('*'),
-      supabase.from('vw_projetos_por_risco').select('*'),
-      supabase.from('vw_projetos_por_bairro').select('*'),
-      supabase.from('vw_evolucao_mensal').select('*'),
-      supabase.from('vw_ranking_secretarias').select('*').limit(8),
-      supabase.from('vw_ranking_empresas').select('*').limit(5),
-      supabase.from('vw_projetos_mapa').select('*'),
-      supabase
-        .from('vw_projetos_listagem')
-        .select(
-          'id, codigo, nome, fase, secretaria_sigla, secretaria_nome, dias_atraso, risco, ultima_atualizacao',
-        )
-        .order('dias_atraso', { ascending: false }),
-    ]);
+  const { resumo, porFase, porSecretaria, porRisco, porBairro, evolucao, rankingSecretarias, rankingEmpresas, mapa, listagem } =
+    await comUsuario(perfil.id, async (db) => ({
+      resumo: await db.uma<Resumo>('select * from public.vw_dashboard_resumo'),
+      porFase: await db.todas<PorFase>('select * from public.vw_projetos_por_fase'),
+      porSecretaria: await db.todas<PorSecretaria>('select * from public.vw_projetos_por_secretaria'),
+      porRisco: await db.todas<PorRisco>('select * from public.vw_projetos_por_risco'),
+      porBairro: await db.todas<PorBairro>('select * from public.vw_projetos_por_bairro'),
+      evolucao: await db.todas<EvolucaoMensal>('select * from public.vw_evolucao_mensal order by mes'),
+      rankingSecretarias: await db.todas<RankingSecretaria>(
+        'select * from public.vw_ranking_secretarias order by total_projetos desc, valor_total desc limit 8',
+      ),
+      rankingEmpresas: await db.todas<RankingEmpresa>(
+        'select * from public.vw_ranking_empresas order by total_obras desc, valor_total desc limit 5',
+      ),
+      mapa: await db.todas<ProjetoMapa>('select * from public.vw_projetos_mapa'),
+      listagem: await db.todas<LinhaListagem>(
+        `select id, codigo, nome, fase, secretaria_sigla, secretaria_nome,
+                dias_atraso, risco, ultima_atualizacao
+           from public.vw_projetos_listagem
+          order by dias_atraso desc`,
+      ),
+    }));
 
-  const r = resumo.data;
+  const r = resumo;
 
   // Listas para o drill-down dos cards (clicar no ícone abre o detalhe).
-  const projetos = (listagem.data ?? []).filter((p) => p.id);
+  const projetos = listagem.filter((p) => p.id);
   const agora = Date.now();
   const diasDesde = (d: string | null) =>
     d ? Math.floor((agora - new Date(d).getTime()) / 86_400_000) : 0;
@@ -118,12 +172,12 @@ export async function PainelDashboard({ modo }: { modo: ModoDashboard }) {
     .filter((p) => diasDesde(p.ultima_atualizacao) >= 30)
     .map((p) => cartao(p, `Sem atualização há ${diasDesde(p.ultima_atualizacao)} dias`));
 
-  const dadosFase = (porFase.data ?? []).map((d) => ({
+  const dadosFase = porFase.map((d) => ({
     fase: d.fase ?? 'cancelado',
     total: Number(d.total ?? 0),
   }));
 
-  const dadosSecretaria = (porSecretaria.data ?? []).map((d) => ({
+  const dadosSecretaria = porSecretaria.map((d) => ({
     secretaria: d.secretaria ?? '—',
     sigla: d.sigla ?? '—',
     total: Number(d.total ?? 0),
@@ -133,23 +187,23 @@ export async function PainelDashboard({ modo }: { modo: ModoDashboard }) {
     concluido: Number(d.concluido ?? 0),
   }));
 
-  const dadosRisco = (porRisco.data ?? []).map((d) => ({
+  const dadosRisco = porRisco.map((d) => ({
     risco: d.risco ?? 'nenhum',
     total: Number(d.total ?? 0),
   }));
 
-  const dadosBairro = (porBairro.data ?? []).map((d) => ({
+  const dadosBairro = porBairro.map((d) => ({
     bairro: d.bairro ?? '—',
     total: Number(d.total ?? 0),
   }));
 
-  const dadosEvolucao = (evolucao.data ?? []).map((d) => ({
+  const dadosEvolucao = evolucao.map((d) => ({
     competencia: d.competencia ?? '',
     projetos_criados: Number(d.projetos_criados ?? 0),
     submissoes_enviadas: Number(d.submissoes_enviadas ?? 0),
   }));
 
-  const dadosRanking = (rankingSecretarias.data ?? []).map((d) => ({
+  const dadosRanking = rankingSecretarias.map((d) => ({
     sigla: d.sigla ?? '—',
     nome: d.nome ?? '—',
     valor_total: Number(d.valor_total ?? 0),
@@ -355,14 +409,14 @@ export async function PainelDashboard({ modo }: { modo: ModoDashboard }) {
       </div>
 
       {/* Ranking de empresas */}
-      {(rankingEmpresas.data?.length ?? 0) > 0 && (
+      {rankingEmpresas.length > 0 && (
         <Card className="mt-3">
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-medium">Ranking de empresas</CardTitle>
           </CardHeader>
           <CardContent>
             <ul className="divide-border divide-y">
-              {(rankingEmpresas.data ?? []).map((e, i) => (
+              {rankingEmpresas.map((e, i) => (
                 <li key={e.id} className="flex items-center gap-3 py-2.5">
                   <span className="text-muted-foreground w-5 text-xs tabular-nums">{i + 1}</span>
                   <div className="min-w-0 flex-1">
@@ -394,7 +448,7 @@ export async function PainelDashboard({ modo }: { modo: ModoDashboard }) {
             </Button>
           )}
         </div>
-        <MapaProjetosLazy projetos={mapa.data ?? []} altura={420} baseProjeto={hrefProjetos} />
+        <MapaProjetosLazy projetos={mapa} altura={420} baseProjeto={hrefProjetos} />
       </div>
     </>
   );

@@ -25,7 +25,9 @@ O papel `anon` **não tem policy em tabela alguma**. Nenhuma. Ele não lê `proj
 `submissions`, não lê nem a lista de `empresas`.
 
 Todo o acesso público passa por duas funções `SECURITY DEFINER` que validam o token antes de
-qualquer coisa:
+qualquer coisa. A aplicação as chama com `comAnon` (`src/lib/db.ts`), que assume o papel `anon`
+na transação — o mesmo modelo de antes, só que sem a anon key: o navegador nunca fala com o
+banco.
 
 | Função | O que faz |
 | --- | --- |
@@ -57,8 +59,10 @@ Isso é o que impede que alguém com o link insira uma obra inexistente no regis
 
 ### Anexos
 
-Uploads anônimos vão para `publico/{token}/…` no bucket `anexos`. A policy do Storage valida o
-token pela função `link_publico_valido()`. Um token revogado para de aceitar uploads na hora.
+Uploads anônimos vão para `publico/{token}/…` no disco de anexos (`UPLOADS_DIR`). A rota
+`POST /api/anexos` valida o token pela função `link_publico_valido()`, executada como `anon`
+(`comAnon`) — a mesma regra da antiga policy do Storage. Um token revogado para de aceitar
+uploads na hora, porque a validação acontece a cada envio.
 
 ---
 
@@ -66,7 +70,7 @@ token pela função `link_publico_valido()`. Um token revogado para de aceitar u
 
 | | Autenticado | Link público |
 | --- | --- | --- |
-| Identidade | verificada (Supabase Auth) | auto-declarada |
+| Identidade | verificada (sessão própria da aplicação) | auto-declarada |
 | `created_by` | preenchido | **nulo** |
 | Rascunho | salvo no banco, retomável em qualquer dispositivo | **localStorage** do navegador |
 | Status inicial | `enviado` | `em_analise` |
@@ -83,10 +87,11 @@ computador, sim.
 
 `enviarFormularioPublico` limita a **5 envios por hora por IP**.
 
-Limitação conhecida: o contador vive em memória do processo. Em serverless, cada instância tem o
-seu, então o limite efetivo é `5 × instâncias`. Para uma defesa real contra flood, troque o `Map`
-de `src/lib/rate-limit.ts` por Upstash Redis / Vercel KV — a assinatura de `verificarLimite` foi
-mantida compatível.
+Limitação conhecida: o contador vive em memória do processo. No deploy Docker (um único
+container de aplicação) isso funciona como anunciado, mas reiniciar o container zera os
+contadores, e múltiplas réplicas diluiriam o limite (`5 × réplicas`). Para uma defesa real
+contra flood, troque o `Map` de `src/lib/rate-limit.ts` por um Redis — a assinatura de
+`verificarLimite` foi mantida compatível.
 
 Uma proteção mais forte já existe e não depende disso: **nada entra no painel sem aprovação**.
 

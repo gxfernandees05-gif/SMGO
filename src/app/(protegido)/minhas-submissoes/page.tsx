@@ -7,23 +7,38 @@ import { EtiquetaSubmissao } from '@/components/comum/etiquetas';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
 import { exigirUsuario } from '@/lib/auth';
 import { formatarDataHora } from '@/lib/formatadores';
 
 export const metadata = { title: 'Minhas submissões' };
 
+type LinhaSubmissao = {
+  id: string;
+  protocolo: string;
+  status: string;
+  percentual_preenchimento: number;
+  updated_at: string;
+  form_nome: string;
+  form_versao: number;
+  form_slug: string;
+};
+
 export default async function PaginaMinhasSubmissoes() {
   const perfil = await exigirUsuario();
-  const supabase = await criarClienteServidor();
 
-  const { data: submissoes } = await supabase
-    .from('vw_submissoes_listagem')
-    .select('*')
-    .eq('created_by', perfil.id)
-    .order('updated_at', { ascending: false });
+  const submissoes = await comUsuario(perfil.id, (db) =>
+    db.todas<LinhaSubmissao>(
+      `select id, protocolo, status, percentual_preenchimento, updated_at,
+              form_nome, form_versao, form_slug
+         from public.vw_submissoes_listagem
+        where created_by = $1
+        order by updated_at desc`,
+      [perfil.id],
+    ),
+  );
 
-  if (!submissoes || submissoes.length === 0) {
+  if (submissoes.length === 0) {
     return (
       <>
         <CabecalhoPagina titulo="Minhas submissões" />

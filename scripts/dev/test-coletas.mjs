@@ -1,6 +1,6 @@
 import EmbeddedPostgres from 'embedded-postgres';
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
-const ROOT=process.cwd(); const DATA=path.join(os.tmpdir(),'smgo-coletas');
+const DATA=path.join(os.tmpdir(),'smgo-coletas');
 const pg=new EmbeddedPostgres({databaseDir:DATA,user:'postgres',password:'postgres',port:55444,persistent:false});
 let f=0; const ok=(r,c,x='')=>{if(!c)f++;console.log(`  ${c?'OK  ':'FALHA'} ${r}${x?' :: '+x:''}`);};
 async function main(){

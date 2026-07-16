@@ -1,10 +1,13 @@
 'use server';
 
+import { createHash } from 'node:crypto';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { criarClienteServidor } from '@/lib/supabase/server';
-import { siteUrl } from '@/lib/env';
+import { comServico, comUsuario } from '@/lib/db';
+import { criarSessao, destruirSessao, invalidarSessoesDoUsuario, sessaoAtual } from '@/lib/auth/sessao';
+import { gerarHashSenha, verificarSenha } from '@/lib/auth/senha';
+import { solicitarRedefinicaoPara } from '@/lib/auth/redefinicao';
 
 const loginSchema = z.object({
   email: z.string().email('E-mail inválido.'),
@@ -25,58 +28,56 @@ export async function entrar(_estado: EstadoLogin, formData: FormData): Promise<
     return { erro: parsed.error.issues[0].message };
   }
 
-  const supabase = await criarClienteServidor();
+  const conta = await comServico((db) =>
+    db.uma<{ id: string; encrypted_password: string | null; role: string; status: string }>(
+      `select u.id, u.encrypted_password, p.role, p.status
+         from auth.users u
+         join public.profiles p on p.id = u.id
+        where lower(u.email) = lower($1)`,
+      [parsed.data.email],
+    ),
+  );
 
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email: parsed.data.email,
-    password: parsed.data.senha,
-  });
-
-  if (error) {
-    // Mensagem genérica de propósito: distinguir "e-mail não existe" de
-    // "senha errada" entrega uma lista de usuários válidos a quem sondar.
+  // Mensagem genérica de propósito: distinguir "e-mail não existe" de
+  // "senha errada" entrega uma lista de usuários válidos a quem sondar.
+  // A senha é verificada mesmo sem conta para não denunciar pela latência.
+  const senhaOk = await verificarSenha(parsed.data.senha, conta?.encrypted_password ?? null);
+  if (!conta || !senhaOk) {
     return { erro: 'E-mail ou senha incorretos.' };
   }
 
-  const { data: perfil } = await supabase
-    .from('profiles')
-    .select('role, status')
-    .eq('id', data.user.id)
-    .single();
-
-  if (perfil?.status === 'bloqueado') {
-    await supabase.auth.signOut();
+  if (conta.status === 'bloqueado') {
     return { erro: 'Sua conta está bloqueada. Procure o administrador.' };
   }
 
-  await supabase.from('profiles').update({ ultimo_login_em: new Date().toISOString() }).eq('id', data.user.id);
-  await supabase.rpc('registrar_auditoria', {
-    p_acao: 'login',
-    p_entidade: 'profiles',
-    p_entidade_id: data.user.id,
-    p_descricao: 'Login realizado.',
+  await criarSessao(conta.id);
+
+  await comUsuario(conta.id, async (db) => {
+    await db.exec('update public.profiles set ultimo_login_em = now() where id = $1', [conta.id]);
+    await db.exec(
+      "select public.registrar_auditoria('login', 'profiles', $1, 'Login realizado.')",
+      [conta.id],
+    );
   });
 
   revalidatePath('/', 'layout');
 
   const destino = parsed.data.proximo?.startsWith('/') ? parsed.data.proximo : null;
-  redirect(destino ?? (perfil?.role === 'admin' ? '/admin' : '/formularios'));
+  redirect(destino ?? (conta.role === 'admin' ? '/admin' : '/formularios'));
 }
 
 export async function sair() {
-  const supabase = await criarClienteServidor();
+  const sessao = await sessaoAtual();
 
-  const { data: { user } } = await supabase.auth.getUser();
-  if (user) {
-    await supabase.rpc('registrar_auditoria', {
-      p_acao: 'logout',
-      p_entidade: 'profiles',
-      p_entidade_id: user.id,
-      p_descricao: 'Logout realizado.',
-    });
+  if (sessao) {
+    await comUsuario(sessao.userId, (db) =>
+      db.exec("select public.registrar_auditoria('logout', 'profiles', $1, 'Logout realizado.')", [
+        sessao.userId,
+      ]),
+    );
   }
 
-  await supabase.auth.signOut();
+  await destruirSessao();
   revalidatePath('/', 'layout');
   redirect('/login');
 }
@@ -92,10 +93,7 @@ export async function solicitarRedefinicao(
 
   if (!parsed.success) return { erro: 'E-mail inválido.' };
 
-  const supabase = await criarClienteServidor();
-  await supabase.auth.resetPasswordForEmail(parsed.data, {
-    redirectTo: `${siteUrl}/redefinir-senha`,
-  });
+  await solicitarRedefinicaoPara(parsed.data);
 
   // Sempre "enviado", mesmo se a conta não existir: revelar o contrário
   // permitiria enumerar e-mails válidos.
@@ -105,14 +103,41 @@ export async function solicitarRedefinicao(
 export async function redefinirSenha(_estado: EstadoLogin, formData: FormData): Promise<EstadoLogin> {
   const senha = String(formData.get('senha') ?? '');
   const confirmacao = String(formData.get('confirmacao') ?? '');
+  const token = String(formData.get('token') ?? '');
 
   if (senha.length < 8) return { erro: 'A senha deve ter ao menos 8 caracteres.' };
   if (senha !== confirmacao) return { erro: 'As senhas não coincidem.' };
+  if (!/^[a-f0-9]{64}$/.test(token)) {
+    return { erro: 'Link inválido ou expirado. Solicite um novo.' };
+  }
 
-  const supabase = await criarClienteServidor();
-  const { error } = await supabase.auth.updateUser({ password: senha });
+  const hash = createHash('sha256').update(token).digest('hex');
+  const novoHashSenha = await gerarHashSenha(senha);
 
-  if (error) return { erro: 'Não foi possível redefinir a senha. Solicite um novo link.' };
+  const userId = await comServico(async (db) => {
+    // Marcar como usado e trocar a senha na MESMA transação: o token não pode
+    // valer duas vezes nem sobrar meio-aplicado.
+    const linha = await db.uma<{ user_id: string }>(
+      `update auth.reset_tokens
+          set usado_em = now()
+        where token_hash = $1 and usado_em is null and expira_em > now()
+        returning user_id`,
+      [hash],
+    );
+    if (!linha) return null;
+
+    await db.exec('update auth.users set encrypted_password = $1, updated_at = now() where id = $2', [
+      novoHashSenha,
+      linha.user_id,
+    ]);
+    return linha.user_id;
+  });
+
+  if (!userId) return { erro: 'Não foi possível redefinir a senha. Solicite um novo link.' };
+
+  // Sessões antigas morrem junto com a senha antiga.
+  await invalidarSessoesDoUsuario(userId);
+  await criarSessao(userId);
 
   redirect('/inicio');
 }

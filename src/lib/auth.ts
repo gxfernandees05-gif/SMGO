@@ -2,7 +2,8 @@ import 'server-only';
 
 import { cache } from 'react';
 import { redirect } from 'next/navigation';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comServico } from '@/lib/db';
+import { sessaoAtual } from '@/lib/auth/sessao';
 import type { Tables } from '@/types/database.types';
 
 export type Perfil = Tables<'profiles'>;
@@ -13,22 +14,16 @@ export type Perfil = Tables<'profiles'>;
  * `cache()` deduplica a chamada dentro de uma mesma renderização: layout,
  * página e componentes aninhados compartilham o mesmo resultado.
  *
- * Usa getUser() (valida o JWT no servidor de auth), nunca getSession(),
- * cujo retorno vem do cookie e pode ser forjado.
+ * `sessaoAtual()` valida assinatura, expiração E a linha em auth.sessions —
+ * um cookie forjado ou uma sessão revogada param aqui.
  */
 export const obterPerfil = cache(async (): Promise<Perfil | null> => {
-  const supabase = await criarClienteServidor();
+  const sessao = await sessaoAtual();
+  if (!sessao) return null;
 
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return null;
-
-  const { data: perfil } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', user.id)
-    .single();
-
-  return perfil ?? null;
+  return comServico((db) =>
+    db.uma<Perfil>('select * from public.profiles where id = $1', [sessao.userId]),
+  );
 });
 
 /** Exige um usuário autenticado e ativo. Redireciona caso contrário. */

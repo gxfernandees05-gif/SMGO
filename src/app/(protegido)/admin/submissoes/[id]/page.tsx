@@ -9,7 +9,9 @@ import { AcoesModeracao } from '../acoes-moderacao';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
+import { exigirAdmin } from '@/lib/auth';
+import type { Enums } from '@/types/database.types';
 import { formatarDataHora, rotuloSecretaria } from '@/lib/formatadores';
 import type { SchemaFormulario, ValoresFormulario } from '@/lib/formularios/tipos';
 
@@ -17,33 +19,82 @@ type Props = { params: Promise<{ id: string }> };
 
 export const metadata = { title: 'Submissão' };
 
+// Um id fora do formato uuid faria a query falhar; para a URL inventada a
+// resposta correta é 404 (o comportamento que o PostgREST tinha).
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Linha da submissão com os "embeds" que a página consome (mesmas chaves de antes).
+type LinhaSubmissao = {
+  id: string;
+  protocolo: string;
+  status: Enums<'submission_status'>;
+  dados: unknown;
+  submitted_at: string | null;
+  preenchido_por_nome: string | null;
+  link_publico_id: string | null;
+  form_versions: { versao: number; schema_snapshot: unknown } | null;
+  forms: { nome: string } | null;
+  projetos: { id: string; codigo: string; nome: string } | null;
+  secretarias: { nome: string; sigla: string } | null;
+  profiles: { nome_completo: string | null } | null;
+};
+
 export default async function PaginaAdminSubmissao({ params }: Props) {
   const { id } = await params;
-  const supabase = await criarClienteServidor();
+  const perfil = await exigirAdmin();
 
-  const { data: sub } = await supabase
-    .from('submissions')
-    .select(
-      'id, protocolo, status, dados, submitted_at, preenchido_por_nome, link_publico_id, form_versions(versao, schema_snapshot), forms(nome), projetos(id, codigo, nome), secretarias(nome, sigla), profiles(nome_completo)',
-    )
-    .eq('id', id)
-    .single();
+  if (!UUID_RE.test(id)) notFound();
 
-  if (!sub) notFound();
+  const dados = await comUsuario(perfil.id, async (db) => {
+    const sub = await db.uma<LinhaSubmissao>(
+      `select sub.id, sub.protocolo, sub.status, sub.dados, sub.submitted_at,
+              sub.preenchido_por_nome, sub.link_publico_id,
+              case when fv.id is null then null
+                   else json_build_object('versao', fv.versao, 'schema_snapshot', fv.schema_snapshot) end
+                as form_versions,
+              case when f.id is null then null
+                   else json_build_object('nome', f.nome) end as forms,
+              case when p.id is null then null
+                   else json_build_object('id', p.id, 'codigo', p.codigo, 'nome', p.nome) end as projetos,
+              case when s.id is null then null
+                   else json_build_object('nome', s.nome, 'sigla', s.sigla) end as secretarias,
+              case when pr.id is null then null
+                   else json_build_object('nome_completo', pr.nome_completo) end as profiles
+         from public.submissions sub
+         left join public.form_versions fv on fv.id = sub.form_version_id
+         left join public.forms         f  on f.id  = sub.form_id
+         left join public.projetos      p  on p.id  = sub.projeto_id
+         left join public.secretarias   s  on s.id  = sub.secretaria_id
+         left join public.profiles      pr on pr.id = sub.created_by
+        where sub.id = $1`,
+      [id],
+    );
+    if (!sub) return null;
+
+    const bairros = await db.todas<{ id: string; nome: string }>(
+      'select id, nome from public.bairros',
+    );
+    const empresas = await db.todas<{ id: string; razao_social: string }>(
+      'select id, razao_social from public.empresas',
+    );
+    const secretarias = await db.todas<{ id: string; nome: string; sigla: string }>(
+      'select id, nome, sigla from public.secretarias',
+    );
+
+    return { sub, bairros, empresas, secretarias };
+  });
+
+  if (!dados) notFound();
+
+  const { sub, bairros, empresas, secretarias } = dados;
 
   const schema = sub.form_versions?.schema_snapshot as SchemaFormulario | undefined;
   if (!schema) notFound();
 
-  const [bairros, empresas, secretarias] = await Promise.all([
-    supabase.from('bairros').select('id, nome'),
-    supabase.from('empresas').select('id, razao_social'),
-    supabase.from('secretarias').select('id, nome, sigla'),
-  ]);
-
   const mapas = {
-    bairros: new Map((bairros.data ?? []).map((b) => [b.id, b.nome])),
-    empresas: new Map((empresas.data ?? []).map((e) => [e.id, e.razao_social])),
-    secretarias: new Map((secretarias.data ?? []).map((s) => [s.id, `${s.sigla} — ${s.nome}`])),
+    bairros: new Map(bairros.map((b) => [b.id, b.nome])),
+    empresas: new Map(empresas.map((e) => [e.id, e.razao_social])),
+    secretarias: new Map(secretarias.map((s) => [s.id, `${s.sigla} — ${s.nome}`])),
   };
 
   const autor = sub.profiles?.nome_completo ?? sub.preenchido_por_nome ?? '—';

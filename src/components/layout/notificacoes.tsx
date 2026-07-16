@@ -1,6 +1,5 @@
 'use client';
 
-import { useMemo } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, CheckCheck } from 'lucide-react';
@@ -10,53 +9,32 @@ import { Badge } from '@/components/ui/badge';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
-import { criarClienteNavegador } from '@/lib/supabase/client';
+import {
+  listarNotificacoes,
+  marcarNotificacaoLida,
+  marcarTodasNotificacoesLidas,
+} from '@/app/actions/consultas';
 import { formatarRelativo } from '@/lib/formatadores';
 import { cn } from '@/lib/utils';
 
 export function Notificacoes() {
-  const supabase = useMemo(() => criarClienteNavegador(), []);
   const queryClient = useQueryClient();
 
   const { data, isLoading } = useQuery({
     queryKey: ['notificacoes'],
     refetchInterval: 60_000,
-    queryFn: async () => {
-      // O RLS já entrega só o que este usuário pode ver (as suas + broadcasts
-      // administrativos), então não há filtro por usuario_id aqui.
-      const { data, error } = await supabase
-        .from('notificacoes')
-        .select('id, tipo, titulo, mensagem, link, lida, created_at')
-        .order('created_at', { ascending: false })
-        .limit(20);
-
-      if (error) throw error;
-      return data;
-    },
+    // A action roda como o usuário logado: o RLS entrega só o que ele pode
+    // ver (as suas + broadcasts administrativos).
+    queryFn: () => listarNotificacoes(),
   });
 
   const marcarLida = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase
-        .from('notificacoes')
-        .update({ lida: true, lida_em: new Date().toISOString() })
-        .eq('id', id);
-      if (error) throw error;
-    },
+    mutationFn: (id: string) => marcarNotificacaoLida(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notificacoes'] }),
   });
 
   const marcarTodas = useMutation({
-    mutationFn: async () => {
-      const naoLidas = (data ?? []).filter((n) => !n.lida).map((n) => n.id);
-      if (naoLidas.length === 0) return;
-
-      const { error } = await supabase
-        .from('notificacoes')
-        .update({ lida: true, lida_em: new Date().toISOString() })
-        .in('id', naoLidas);
-      if (error) throw error;
-    },
+    mutationFn: () => marcarTodasNotificacoesLidas(),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notificacoes'] }),
   });
 

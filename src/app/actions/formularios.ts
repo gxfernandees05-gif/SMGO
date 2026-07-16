@@ -1,9 +1,25 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
 import { exigirAdmin } from '@/lib/auth';
 import type { ResultadoAcao } from './submissoes';
+
+/** Colunas de form_fields necessárias para clonar um campo em outra versão. */
+type CampoClonavel = {
+  id: string;
+  ordem: number;
+  chave: string;
+  label: string;
+  tipo: string;
+  obrigatorio: boolean;
+  placeholder: string | null;
+  ajuda: string | null;
+  config: unknown;
+  condicional: unknown;
+  mapeia_projeto: string | null;
+  largura: string;
+};
 
 /**
  * Abre um novo rascunho clonando a versão publicada.
@@ -13,101 +29,119 @@ import type { ResultadoAcao } from './submissoes';
  * necessariamente, criar a próxima versão.
  */
 export async function criarRascunhoVersao(formId: string): Promise<ResultadoAcao<{ versaoId: string }>> {
-  await exigirAdmin();
-  const supabase = await criarClienteServidor();
+  const perfil = await exigirAdmin();
 
-  const { data: existente } = await supabase
-    .from('form_versions')
-    .select('id')
-    .eq('form_id', formId)
-    .eq('status', 'rascunho')
-    .maybeSingle();
+  let resultado: ResultadoAcao<{ versaoId: string; jaExistia: boolean }>;
+  try {
+    // Toda a clonagem (versão + seções + campos + opções) roda numa única
+    // transação: ou o rascunho nasce completo, ou não nasce.
+    resultado = await comUsuario(perfil.id, async (db) => {
+      const existente = await db.uma<{ id: string }>(
+        "select id from public.form_versions where form_id = $1 and status = 'rascunho'",
+        [formId],
+      );
 
-  if (existente) return { ok: true, dados: { versaoId: existente.id } };
+      if (existente) return { ok: true, dados: { versaoId: existente.id, jaExistia: true } };
 
-  const { data: publicada } = await supabase
-    .from('form_versions')
-    .select('id, versao')
-    .eq('form_id', formId)
-    .eq('status', 'publicada')
-    .single();
+      const publicada = await db.uma<{ id: string; versao: number }>(
+        "select id, versao from public.form_versions where form_id = $1 and status = 'publicada'",
+        [formId],
+      );
 
-  if (!publicada) return { ok: false, erro: 'Nenhuma versão publicada para clonar.' };
+      if (!publicada) return { ok: false, erro: 'Nenhuma versão publicada para clonar.' };
 
-  const { data: nova, error } = await supabase
-    .from('form_versions')
-    .insert({ form_id: formId, versao: publicada.versao + 1, status: 'rascunho' })
-    .select('id')
-    .single();
+      const nova = await db.uma<{ id: string }>(
+        "insert into public.form_versions (form_id, versao, status) values ($1, $2, 'rascunho') returning id",
+        [formId, publicada.versao + 1],
+      );
 
-  if (error) return { ok: false, erro: error.message };
+      if (!nova) return { ok: false, erro: 'Não foi possível criar o rascunho.' };
 
-  // Clona seções, campos e opções da versão publicada para o novo rascunho.
-  const { data: secoes } = await supabase
-    .from('form_sections')
-    .select('id, ordem, titulo, descricao')
-    .eq('form_version_id', publicada.id)
-    .order('ordem');
+      // Clona seções, campos e opções da versão publicada para o novo rascunho.
+      const secoes = await db.todas<{ id: string; ordem: number; titulo: string; descricao: string | null }>(
+        'select id, ordem, titulo, descricao from public.form_sections where form_version_id = $1 order by ordem',
+        [publicada.id],
+      );
 
-  for (const secao of secoes ?? []) {
-    const { data: novaSecao } = await supabase
-      .from('form_sections')
-      .insert({
-        form_version_id: nova.id,
-        ordem: secao.ordem,
-        titulo: secao.titulo,
-        descricao: secao.descricao,
-      })
-      .select('id')
-      .single();
+      for (const secao of secoes) {
+        const novaSecao = await db.uma<{ id: string }>(
+          `insert into public.form_sections (form_version_id, ordem, titulo, descricao)
+           values ($1, $2, $3, $4)
+           returning id`,
+          [nova.id, secao.ordem, secao.titulo, secao.descricao],
+        );
 
-    if (!novaSecao) continue;
+        if (!novaSecao) continue;
 
-    const { data: campos } = await supabase
-      .from('form_fields')
-      .select('*')
-      .eq('form_section_id', secao.id)
-      .order('ordem');
+        const campos = await db.todas<CampoClonavel>(
+          `select id, ordem, chave, label, tipo, obrigatorio, placeholder, ajuda,
+                  config, condicional, mapeia_projeto, largura
+             from public.form_fields
+            where form_section_id = $1
+            order by ordem`,
+          [secao.id],
+        );
 
-    for (const campo of campos ?? []) {
-      const { data: novoCampo } = await supabase
-        .from('form_fields')
-        .insert({
-          form_section_id: novaSecao.id,
-          form_version_id: nova.id,
-          ordem: campo.ordem,
-          chave: campo.chave,
-          label: campo.label,
-          tipo: campo.tipo,
-          obrigatorio: campo.obrigatorio,
-          placeholder: campo.placeholder,
-          ajuda: campo.ajuda,
-          config: campo.config,
-          condicional: campo.condicional,
-          mapeia_projeto: campo.mapeia_projeto,
-          largura: campo.largura,
-        })
-        .select('id')
-        .single();
+        for (const campo of campos) {
+          const novoCampo = await db.uma<{ id: string }>(
+            `insert into public.form_fields
+               (form_section_id, form_version_id, ordem, chave, label, tipo, obrigatorio,
+                placeholder, ajuda, config, condicional, mapeia_projeto, largura)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12, $13)
+             returning id`,
+            [
+              novaSecao.id,
+              nova.id,
+              campo.ordem,
+              campo.chave,
+              campo.label,
+              campo.tipo,
+              campo.obrigatorio,
+              campo.placeholder,
+              campo.ajuda,
+              JSON.stringify(campo.config ?? {}),
+              campo.condicional == null ? null : JSON.stringify(campo.condicional),
+              campo.mapeia_projeto,
+              campo.largura,
+            ],
+          );
 
-      if (!novoCampo) continue;
+          if (!novoCampo) continue;
 
-      const { data: opcoes } = await supabase
-        .from('form_field_options')
-        .select('ordem, valor, rotulo, permite_texto_livre')
-        .eq('form_field_id', campo.id)
-        .order('ordem');
+          const opcoes = await db.todas<{
+            ordem: number;
+            valor: string;
+            rotulo: string;
+            permite_texto_livre: boolean;
+          }>(
+            `select ordem, valor, rotulo, permite_texto_livre
+               from public.form_field_options
+              where form_field_id = $1
+              order by ordem`,
+            [campo.id],
+          );
 
-      if (opcoes && opcoes.length > 0) {
-        await supabase
-          .from('form_field_options')
-          .insert(opcoes.map((o) => ({ ...o, form_field_id: novoCampo.id })));
+          for (const opcao of opcoes) {
+            await db.exec(
+              `insert into public.form_field_options (form_field_id, ordem, valor, rotulo, permite_texto_livre)
+               values ($1, $2, $3, $4, $5)`,
+              [novoCampo.id, opcao.ordem, opcao.valor, opcao.rotulo, opcao.permite_texto_livre],
+            );
+          }
+        }
       }
-    }
+
+      return { ok: true, dados: { versaoId: nova.id, jaExistia: false } };
+    });
+  } catch (e) {
+    return { ok: false, erro: e instanceof Error ? e.message : 'Falha ao criar o rascunho.' };
   }
 
+  if (!resultado.ok) return resultado;
+  if (resultado.dados.jaExistia) return { ok: true, dados: { versaoId: resultado.dados.versaoId } };
+
   revalidatePath('/admin/formularios');
-  return { ok: true, dados: { versaoId: nova.id } };
+  return { ok: true, dados: { versaoId: resultado.dados.versaoId } };
 }
 
 /**
@@ -119,41 +153,44 @@ export async function publicarVersao(
   versaoId: string,
   changelog: string,
 ): Promise<ResultadoAcao<{ proximoRascunho: string }>> {
-  await exigirAdmin();
-  const supabase = await criarClienteServidor();
+  const perfil = await exigirAdmin();
 
-  const { data, error } = await supabase.rpc('publicar_versao_formulario', {
-    p_form_version_id: versaoId,
-    p_changelog: changelog || undefined,
-  });
+  let proximoRascunho: string | null;
+  try {
+    proximoRascunho = await comUsuario(perfil.id, async (db) => {
+      const id = await db.valor<string>('select public.publicar_versao_formulario($1, $2)', [
+        versaoId,
+        changelog || null,
+      ]);
 
-  if (error) return { ok: false, erro: error.message };
+      await db.exec("select public.registrar_auditoria('publicacao', 'form_versions', $1, $2)", [
+        versaoId,
+        `Versão publicada. ${changelog}`.trim(),
+      ]);
 
-  await supabase.rpc('registrar_auditoria', {
-    p_acao: 'publicacao',
-    p_entidade: 'form_versions',
-    p_entidade_id: versaoId,
-    p_descricao: `Versão publicada. ${changelog}`.trim(),
-  });
+      return id;
+    });
+  } catch (e) {
+    return { ok: false, erro: e instanceof Error ? e.message : 'Falha ao publicar a versão.' };
+  }
+
+  if (!proximoRascunho) return { ok: false, erro: 'Falha ao publicar a versão.' };
 
   revalidatePath('/admin/formularios');
   revalidatePath('/formularios');
 
-  return { ok: true, dados: { proximoRascunho: data as string } };
+  return { ok: true, dados: { proximoRascunho } };
 }
 
 export async function alternarAtivoFormulario(formId: string, ativo: boolean): Promise<ResultadoAcao> {
-  await exigirAdmin();
-  const supabase = await criarClienteServidor();
+  const perfil = await exigirAdmin();
 
-  const { data, error } = await supabase
-    .from('forms')
-    .update({ ativo })
-    .eq('id', formId)
-    .select('id');
+  // UPDATE barrado pelo RLS não lança erro: afeta 0 linhas. Checar sempre.
+  const afetadas = await comUsuario(perfil.id, (db) =>
+    db.exec('update public.forms set ativo = $1 where id = $2', [ativo, formId]),
+  );
 
-  if (error) return { ok: false, erro: error.message };
-  if (!data || data.length === 0) return { ok: false, erro: 'Formulário não encontrado.' };
+  if (afetadas === 0) return { ok: false, erro: 'Formulário não encontrado.' };
 
   revalidatePath('/admin/formularios');
   revalidatePath('/formularios');

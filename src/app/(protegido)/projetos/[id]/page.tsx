@@ -24,8 +24,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
 import { exigirUsuario } from '@/lib/auth';
+import type { Tables } from '@/types/database.types';
 import {
   formatarBytes,
   formatarData,
@@ -44,10 +45,44 @@ import type { SchemaFormulario, ValoresFormulario } from '@/lib/formularios/tipo
 
 type Props = { params: Promise<{ id: string }> };
 
+// Um id fora do formato uuid faria a query falhar; para a URL inventada a
+// resposta correta é 404 (o comportamento que o PostgREST tinha).
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Linha do projeto com os "embeds" que a página consome (mesmas chaves de antes).
+type LinhaProjeto = Tables<'projetos'> & {
+  secretarias: { nome: string; sigla: string } | null;
+  empresas: { razao_social: string; cnpj: string | null } | null;
+  bairros: { nome: string } | null;
+  profiles: { nome_completo: string | null } | null;
+};
+
+type LinhaEvento = Tables<'projeto_eventos'> & {
+  profiles: { nome_completo: string | null } | null;
+};
+
+type LinhaHistorico = Tables<'historico'> & {
+  profiles: { nome_completo: string | null } | null;
+};
+
+type UltimaSubmissao = {
+  dados: unknown;
+  submitted_at: string | null;
+  forms: { nome: string } | null;
+  form_versions: { versao: number; schema_snapshot: unknown } | null;
+};
+
 export async function generateMetadata({ params }: Props) {
   const { id } = await params;
-  const supabase = await criarClienteServidor();
-  const { data } = await supabase.from('projetos').select('nome, codigo').eq('id', id).single();
+  if (!UUID_RE.test(id)) return { title: 'Projeto' };
+
+  const perfil = await exigirUsuario();
+  const data = await comUsuario(perfil.id, (db) =>
+    db.uma<{ nome: string; codigo: string }>(
+      'select nome, codigo from public.projetos where id = $1',
+      [id],
+    ),
+  );
 
   return { title: data ? `${data.codigo} — ${data.nome}` : 'Projeto' };
 }
@@ -63,70 +98,121 @@ function Dado({ rotulo, children }: { rotulo: string; children: React.ReactNode 
 
 export default async function PaginaProjetoUsuario({ params }: Props) {
   const { id } = await params;
-  await exigirUsuario();
-  const supabase = await criarClienteServidor();
+  const perfil = await exigirUsuario();
 
-  // RLS: um projeto de outra secretaria simplesmente não é retornado.
-  const { data: projeto } = await supabase
-    .from('projetos')
-    .select(
-      '*, secretarias(nome, sigla), empresas(razao_social, cnpj), bairros(nome), profiles!projetos_responsavel_id_fkey(nome_completo)',
-    )
-    .eq('id', id)
-    .single();
+  if (!UUID_RE.test(id)) notFound();
 
-  if (!projeto) notFound();
+  const dados = await comUsuario(perfil.id, async (db) => {
+    // RLS: um projeto de outra secretaria simplesmente não é retornado.
+    const projeto = await db.uma<LinhaProjeto>(
+      `select p.*,
+              case when s.id is null then null
+                   else json_build_object('nome', s.nome, 'sigla', s.sigla) end as secretarias,
+              case when e.id is null then null
+                   else json_build_object('razao_social', e.razao_social, 'cnpj', e.cnpj) end as empresas,
+              case when b.id is null then null
+                   else json_build_object('nome', b.nome) end as bairros,
+              case when r.id is null then null
+                   else json_build_object('nome_completo', r.nome_completo) end as profiles
+         from public.projetos p
+         left join public.secretarias s on s.id = p.secretaria_id
+         left join public.empresas    e on e.id = p.empresa_id
+         left join public.bairros     b on b.id = p.bairro_id
+         left join public.profiles    r on r.id = p.responsavel_id
+        where p.id = $1`,
+      [id],
+    );
+    if (!projeto) return null;
 
-  const [eventos, enviosRaw, arquivos, historico, ultimaSub, bairrosRef, empresasRef, secretariasRef] =
-    await Promise.all([
-      supabase
-        .from('projeto_eventos')
-        .select('*, profiles(nome_completo)')
-        .eq('projeto_id', id)
-        .order('ocorrido_em', { ascending: false }),
-      supabase
-        .from('submissions')
-        .select(
-          'id, protocolo, status, dados, submitted_at, created_at, form_id, forms(nome, fase_alvo), form_versions(versao, schema_snapshot)',
-        )
-        .eq('projeto_id', id)
-        .neq('status', 'rascunho')
-        .order('created_at', { ascending: false }),
-      supabase
-        .from('arquivos')
-        .select('*')
-        .eq('projeto_id', id)
-        .is('deleted_at', null)
-        .order('created_at', { ascending: false }),
-      supabase
-        .from('historico')
-        .select('*, profiles(nome_completo)')
-        .eq('tabela', 'projetos')
-        .eq('registro_id', id)
-        .order('created_at', { ascending: false })
-        .limit(100),
-      supabase
-        .from('submissions')
-        .select('dados, submitted_at, forms(nome), form_versions(versao, schema_snapshot)')
-        .eq('projeto_id', id)
-        .neq('status', 'rascunho')
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle(),
-      supabase.from('bairros').select('id, nome'),
-      supabase.from('empresas').select('id, razao_social'),
-      supabase.from('secretarias').select('id, nome, sigla'),
-    ]);
+    const eventos = await db.todas<LinhaEvento>(
+      `select ev.*,
+              case when pr.id is null then null
+                   else json_build_object('nome_completo', pr.nome_completo) end as profiles
+         from public.projeto_eventos ev
+         left join public.profiles pr on pr.id = ev.usuario_id
+        where ev.projeto_id = $1
+        order by ev.ocorrido_em desc`,
+      [id],
+    );
+
+    const enviosRaw = await db.todas<LinhaEnvio>(
+      `select s.id, s.protocolo, s.status, s.dados, s.submitted_at, s.created_at, s.form_id,
+              case when f.id is null then null
+                   else json_build_object('nome', f.nome, 'fase_alvo', f.fase_alvo) end as forms,
+              case when v.id is null then null
+                   else json_build_object('versao', v.versao, 'schema_snapshot', v.schema_snapshot) end
+                as form_versions
+         from public.submissions s
+         left join public.forms f         on f.id = s.form_id
+         left join public.form_versions v on v.id = s.form_version_id
+        where s.projeto_id = $1 and s.status <> 'rascunho'
+        order by s.created_at desc`,
+      [id],
+    );
+
+    const arquivos = await db.todas<Tables<'arquivos'>>(
+      `select * from public.arquivos
+        where projeto_id = $1 and deleted_at is null
+        order by created_at desc`,
+      [id],
+    );
+
+    const historico = await db.todas<LinhaHistorico>(
+      `select h.*,
+              case when pr.id is null then null
+                   else json_build_object('nome_completo', pr.nome_completo) end as profiles
+         from public.historico h
+         left join public.profiles pr on pr.id = h.usuario_id
+        where h.tabela = 'projetos' and h.registro_id = $1
+        order by h.created_at desc
+        limit 100`,
+      [id],
+    );
+
+    // Submissão mais recente já processada = a "fase atual" preenchida.
+    const ultimaSub = await db.uma<UltimaSubmissao>(
+      `select s.dados, s.submitted_at,
+              case when f.id is null then null
+                   else json_build_object('nome', f.nome) end as forms,
+              case when v.id is null then null
+                   else json_build_object('versao', v.versao, 'schema_snapshot', v.schema_snapshot) end
+                as form_versions
+         from public.submissions s
+         left join public.forms f         on f.id = s.form_id
+         left join public.form_versions v on v.id = s.form_version_id
+        where s.projeto_id = $1 and s.status <> 'rascunho'
+        order by s.created_at desc
+        limit 1`,
+      [id],
+    );
+
+    const bairrosRef = await db.todas<{ id: string; nome: string }>(
+      'select id, nome from public.bairros',
+    );
+    const empresasRef = await db.todas<{ id: string; razao_social: string }>(
+      'select id, razao_social from public.empresas',
+    );
+    const secretariasRef = await db.todas<{ id: string; nome: string; sigla: string }>(
+      'select id, nome, sigla from public.secretarias',
+    );
+
+    return { projeto, eventos, enviosRaw, arquivos, historico, ultimaSub, bairrosRef, empresasRef, secretariasRef };
+  });
+
+  if (!dados) notFound();
+
+  const { projeto, eventos, enviosRaw, arquivos, historico, ultimaSub, bairrosRef, empresasRef, secretariasRef } =
+    dados;
 
   const mapasFonte = {
-    bairros: new Map((bairrosRef.data ?? []).map((b) => [b.id, b.nome])),
-    empresas: new Map((empresasRef.data ?? []).map((e) => [e.id, e.razao_social])),
-    secretarias: new Map((secretariasRef.data ?? []).map((s) => [s.id, `${s.sigla} — ${s.nome}`])),
+    bairros: new Map(bairrosRef.map((b) => [b.id, b.nome])),
+    empresas: new Map(empresasRef.map((e) => [e.id, e.razao_social])),
+    secretarias: new Map(secretariasRef.map((s) => [s.id, `${s.sigla} — ${s.nome}`])),
   };
 
-  const envios = montarHistoricoEnvios((enviosRaw.data ?? []) as LinhaEnvio[], mapasFonte);
+  const envios = montarHistoricoEnvios(enviosRaw, mapasFonte);
 
-  const schemaAtual = ultimaSub.data?.form_versions?.schema_snapshot as SchemaFormulario | undefined;
+  const schemaAtual = ultimaSub?.form_versions?.schema_snapshot as SchemaFormulario | undefined;
 
   const percentual =
     projeto.fase === 'execucao' ? projeto.percentual_fisico : projeto.percentual_desenvolvimento;
@@ -257,7 +343,7 @@ export default async function PaginaProjetoUsuario({ params }: Props) {
       </div>
 
       {/* Formulário completo da fase atual (última submissão preenchida). */}
-      {schemaAtual && ultimaSub.data && (
+      {schemaAtual && ultimaSub && (
         <Card className="mt-4">
           <CardHeader className="border-b pb-4">
             <div className="flex items-start justify-between gap-3">
@@ -267,11 +353,11 @@ export default async function PaginaProjetoUsuario({ params }: Props) {
                 </div>
                 <div className="min-w-0">
                   <CardTitle className="truncate text-sm font-semibold">
-                    {ultimaSub.data.forms?.nome ?? 'Formulário preenchido'}
+                    {ultimaSub.forms?.nome ?? 'Formulário preenchido'}
                   </CardTitle>
                   <p className="text-muted-foreground mt-0.5 text-xs">
-                    Fase atual · versão {ultimaSub.data.form_versions?.versao} · preenchido em{' '}
-                    {formatarData(ultimaSub.data.submitted_at)}
+                    Fase atual · versão {ultimaSub.form_versions?.versao} · preenchido em{' '}
+                    {formatarData(ultimaSub.submitted_at)}
                   </p>
                 </div>
               </div>
@@ -281,7 +367,7 @@ export default async function PaginaProjetoUsuario({ params }: Props) {
           <CardContent className="pt-5">
             <RespostasFormulario
               schema={schemaAtual}
-              dados={(ultimaSub.data.dados ?? {}) as ValoresFormulario}
+              dados={(ultimaSub.dados ?? {}) as ValoresFormulario}
               mapas={mapasFonte}
             />
           </CardContent>
@@ -295,7 +381,7 @@ export default async function PaginaProjetoUsuario({ params }: Props) {
             Timeline
           </TabsTrigger>
           <TabsTrigger value="submissoes">Envios ({envios.length})</TabsTrigger>
-          <TabsTrigger value="arquivos">Arquivos ({arquivos.data?.length ?? 0})</TabsTrigger>
+          <TabsTrigger value="arquivos">Arquivos ({arquivos.length})</TabsTrigger>
           <TabsTrigger value="historico">
             <History className="mr-1.5 size-3.5" />
             Histórico
@@ -306,11 +392,11 @@ export default async function PaginaProjetoUsuario({ params }: Props) {
         <TabsContent value="timeline" className="mt-4">
           <Card>
             <CardContent className="p-5">
-              {(eventos.data?.length ?? 0) === 0 ? (
+              {eventos.length === 0 ? (
                 <p className="text-muted-foreground py-6 text-center text-sm">Nenhum evento registrado.</p>
               ) : (
                 <ol className="relative space-y-5 border-l pl-5">
-                  {(eventos.data ?? []).map((e) => (
+                  {eventos.map((e) => (
                     <li key={e.id} className="relative">
                       <span className="bg-primary absolute top-1.5 -left-[23px] size-2 rounded-full ring-4 ring-[var(--card)]" />
                       <p className="text-sm font-medium">{e.titulo}</p>
@@ -340,11 +426,11 @@ export default async function PaginaProjetoUsuario({ params }: Props) {
         <TabsContent value="arquivos" className="mt-4">
           <Card>
             <CardContent className="p-5">
-              {(arquivos.data?.length ?? 0) === 0 ? (
+              {arquivos.length === 0 ? (
                 <p className="text-muted-foreground py-6 text-center text-sm">Nenhum arquivo anexado.</p>
               ) : (
                 <ul className="divide-border divide-y">
-                  {(arquivos.data ?? []).map((a) => (
+                  {arquivos.map((a) => (
                     <li key={a.id} className="flex items-center gap-3 py-2.5">
                       <FileText className="text-muted-foreground size-4 shrink-0" />
                       <div className="min-w-0 flex-1">
@@ -365,11 +451,11 @@ export default async function PaginaProjetoUsuario({ params }: Props) {
         <TabsContent value="historico" className="mt-4">
           <Card>
             <CardContent className="p-5">
-              {(historico.data?.length ?? 0) === 0 ? (
+              {historico.length === 0 ? (
                 <p className="text-muted-foreground py-6 text-center text-sm">Sem alterações registradas.</p>
               ) : (
                 <ul className="divide-border divide-y text-sm">
-                  {(historico.data ?? []).map((h) => (
+                  {historico.map((h) => (
                     <li key={h.id} className="py-2.5">
                       <div className="flex flex-wrap items-baseline gap-x-2">
                         <span className="font-medium">

@@ -9,11 +9,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { exigirAdmin } from '@/lib/auth';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { exigirAdmin, type Perfil } from '@/lib/auth';
+import { comUsuario } from '@/lib/db';
 import { formatarDataHora } from '@/lib/formatadores';
 import { sanitizarTermoBusca } from '@/lib/busca';
 import { comoAcaoAuditoria, comoAcaoHistorico } from '@/lib/enums';
+import type { Tables } from '@/types/database.types';
 
 export const metadata = { title: 'Logs e auditoria' };
 
@@ -53,7 +54,7 @@ export default async function PaginaLogs({
 }: {
   searchParams: Promise<ParamsBusca>;
 }) {
-  await exigirAdmin();
+  const perfil = await exigirAdmin();
   const sp = await searchParams;
 
   const aba: Aba = sp.aba === 'historico' ? 'historico' : 'auditoria';
@@ -63,22 +64,21 @@ export default async function PaginaLogs({
   const ate = sp.ate?.trim() ?? '';
   const pagina = Math.max(1, Number(sp.pagina) || 1);
   const inicio = (pagina - 1) * POR_PAGINA;
-  const fim = inicio + POR_PAGINA - 1;
-
-  const supabase = await criarClienteServidor();
 
   // "Usuário" busca por e-mail/nome no cadastro e restringe pelas linhas cujo
-  // autor bate — evita depender de filtro sobre recurso aninhado do PostgREST.
-  // Sanitizar é obrigatório: `.or()` monta uma string de filtro, e uma
-  // vírgula no termo permitiria injetar condições na consulta.
+  // autor bate — mais barato do que um ilike por join em cada página de log.
+  // Sanitizar continua valendo: tira os curingas do LIKE para que o termo
+  // seja tratado como texto literal (o parâmetro $1 já impede injeção de SQL).
   const termoBusca = sanitizarTermoBusca(q);
   let idsUsuarios: string[] | null = null;
   if (termoBusca) {
-    const { data: perfis } = await supabase
-      .from('profiles')
-      .select('id')
-      .or(`email.ilike.%${termoBusca}%,nome_completo.ilike.%${termoBusca}%`);
-    idsUsuarios = (perfis ?? []).map((p) => p.id);
+    const perfis = await comUsuario(perfil.id, (db) =>
+      db.todas<{ id: string }>(
+        'select id from public.profiles where email ilike $1 or nome_completo ilike $1',
+        [`%${termoBusca}%`],
+      ),
+    );
+    idsUsuarios = perfis.map((p) => p.id);
   }
 
   const construirHref = (overrides: Partial<ParamsBusca>) => {
@@ -115,17 +115,17 @@ export default async function PaginaLogs({
         <TabsContent value={aba} className="mt-2">
           {aba === 'auditoria' ? (
             <AbaAuditoria
-              supabase={supabase}
+              perfil={perfil}
               filtros={{ acao, de, ate, idsUsuarios }}
-              intervalo={{ inicio, fim }}
+              deslocamento={inicio}
               pagina={pagina}
               construirHref={construirHref}
             />
           ) : (
             <AbaHistorico
-              supabase={supabase}
+              perfil={perfil}
               filtros={{ acao, de, ate, idsUsuarios }}
-              intervalo={{ inicio, fim }}
+              deslocamento={inicio}
               pagina={pagina}
               construirHref={construirHref}
             />
@@ -136,14 +136,43 @@ export default async function PaginaLogs({
   );
 }
 
-type ClienteServidor = Awaited<ReturnType<typeof criarClienteServidor>>;
-
 type FiltrosLog = {
   acao: string;
   de: string;
   ate: string;
   idsUsuarios: string[] | null;
 };
+
+type Autor = { nome_completo: string; email: string } | null;
+
+/**
+ * Monta o WHERE comum às duas abas (ação, autor, período). A ação já chega
+ * validada pelo enum — nunca vem crua da URL. `alias` é literal interno,
+ * jamais entrada do usuário.
+ */
+function montarFiltros(alias: string, acaoValida: string | undefined, filtros: FiltrosLog) {
+  const where: string[] = [];
+  const params: unknown[] = [];
+
+  if (acaoValida) {
+    params.push(acaoValida);
+    where.push(`${alias}.acao = $${params.length}`);
+  }
+  if (filtros.idsUsuarios) {
+    params.push(filtros.idsUsuarios);
+    where.push(`${alias}.usuario_id = any($${params.length})`);
+  }
+  if (filtros.de) {
+    params.push(filtros.de);
+    where.push(`${alias}.created_at >= $${params.length}`);
+  }
+  if (filtros.ate) {
+    params.push(`${filtros.ate}T23:59:59.999Z`);
+    where.push(`${alias}.created_at <= $${params.length}`);
+  }
+
+  return { whereSql: where.length ? `where ${where.join(' and ')}` : '', params };
+}
 
 function FiltrosLogs({
   aba,
@@ -209,34 +238,40 @@ function FiltrosLogs({
   );
 }
 
+type LinhaAuditoria = Tables<'auditoria'> & { autor: Autor; total_registros: number };
+
 async function AbaAuditoria({
-  supabase,
+  perfil,
   filtros,
-  intervalo,
+  deslocamento,
   pagina,
   construirHref,
 }: {
-  supabase: ClienteServidor;
+  perfil: Perfil;
   filtros: FiltrosLog;
-  intervalo: { inicio: number; fim: number };
+  deslocamento: number;
   pagina: number;
   construirHref: (o: Partial<ParamsBusca>) => string;
 }) {
-  let query = supabase
-    .from('auditoria')
-    .select('*, autor:profiles!auditoria_usuario_id_fkey(nome_completo, email)', { count: 'exact' });
+  const { whereSql, params } = montarFiltros('a', comoAcaoAuditoria(filtros.acao), filtros);
+  params.push(POR_PAGINA, deslocamento);
 
-  const acaoValida = comoAcaoAuditoria(filtros.acao);
-  if (acaoValida) query = query.eq('acao', acaoValida);
-  if (filtros.idsUsuarios) query = query.in('usuario_id', filtros.idsUsuarios);
-  if (filtros.de) query = query.gte('created_at', filtros.de);
-  if (filtros.ate) query = query.lte('created_at', `${filtros.ate}T23:59:59.999Z`);
+  const linhas = await comUsuario(perfil.id, (db) =>
+    db.todas<LinhaAuditoria>(
+      `select a.*,
+              case when p.id is null then null
+                   else json_build_object('nome_completo', p.nome_completo, 'email', p.email) end as autor,
+              count(*) over() as total_registros
+         from public.auditoria a
+         left join public.profiles p on p.id = a.usuario_id
+        ${whereSql}
+        order by a.created_at desc
+        limit $${params.length - 1} offset $${params.length}`,
+      params,
+    ),
+  );
 
-  const { data, count } = await query
-    .order('created_at', { ascending: false })
-    .range(intervalo.inicio, intervalo.fim);
-
-  const linhas = data ?? [];
+  const total = linhas[0]?.total_registros ?? 0;
 
   if (linhas.length === 0) {
     return (
@@ -284,39 +319,45 @@ async function AbaAuditoria({
         </Table>
       </div>
 
-      <Paginacao pagina={pagina} total={count ?? 0} construirHref={construirHref} />
+      <Paginacao pagina={pagina} total={total} construirHref={construirHref} />
     </>
   );
 }
 
+type LinhaHistorico = Tables<'historico'> & { autor: Autor; total_registros: number };
+
 async function AbaHistorico({
-  supabase,
+  perfil,
   filtros,
-  intervalo,
+  deslocamento,
   pagina,
   construirHref,
 }: {
-  supabase: ClienteServidor;
+  perfil: Perfil;
   filtros: FiltrosLog;
-  intervalo: { inicio: number; fim: number };
+  deslocamento: number;
   pagina: number;
   construirHref: (o: Partial<ParamsBusca>) => string;
 }) {
-  let query = supabase
-    .from('historico')
-    .select('*, autor:profiles!historico_usuario_id_fkey(nome_completo, email)', { count: 'exact' });
+  const { whereSql, params } = montarFiltros('h', comoAcaoHistorico(filtros.acao), filtros);
+  params.push(POR_PAGINA, deslocamento);
 
-  const acaoValida = comoAcaoHistorico(filtros.acao);
-  if (acaoValida) query = query.eq('acao', acaoValida);
-  if (filtros.idsUsuarios) query = query.in('usuario_id', filtros.idsUsuarios);
-  if (filtros.de) query = query.gte('created_at', filtros.de);
-  if (filtros.ate) query = query.lte('created_at', `${filtros.ate}T23:59:59.999Z`);
+  const linhas = await comUsuario(perfil.id, (db) =>
+    db.todas<LinhaHistorico>(
+      `select h.*,
+              case when p.id is null then null
+                   else json_build_object('nome_completo', p.nome_completo, 'email', p.email) end as autor,
+              count(*) over() as total_registros
+         from public.historico h
+         left join public.profiles p on p.id = h.usuario_id
+        ${whereSql}
+        order by h.created_at desc
+        limit $${params.length - 1} offset $${params.length}`,
+      params,
+    ),
+  );
 
-  const { data, count } = await query
-    .order('created_at', { ascending: false })
-    .range(intervalo.inicio, intervalo.fim);
-
-  const linhas = data ?? [];
+  const total = linhas[0]?.total_registros ?? 0;
 
   if (linhas.length === 0) {
     return (
@@ -373,7 +414,7 @@ async function AbaHistorico({
         </Table>
       </div>
 
-      <Paginacao pagina={pagina} total={count ?? 0} construirHref={construirHref} />
+      <Paginacao pagina={pagina} total={total} construirHref={construirHref} />
     </>
   );
 }

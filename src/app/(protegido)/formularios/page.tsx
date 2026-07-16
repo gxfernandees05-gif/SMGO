@@ -8,7 +8,7 @@ import {
   type AcaoProjeto,
   type ProjetoTarefa,
 } from '@/components/formularios/projeto-acoes-dialog';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
 import { exigirUsuario } from '@/lib/auth';
 
 export const metadata = { title: 'Preenchimento' };
@@ -20,23 +20,26 @@ const ROTULO_FASE: Record<string, string> = {
   execucao: 'Execução',
 };
 
+type ColetaAberta = { fase_alvo: string | null; fecha_em: string; dias_restantes: number };
+type FormAtivo = { id: string; slug: string; nome: string; fase_alvo: string | null };
+type ProjetoAtivo = { id: string; codigo: string; nome: string; fase: string };
+
 export default async function PaginaFormularios() {
   const perfil = await exigirUsuario();
-  const supabase = await criarClienteServidor();
 
-  const [coletas, forms, projetos] = await Promise.all([
-    supabase.from('vw_coletas_abertas').select('*').order('fecha_em'),
-    supabase.from('forms').select('id, slug, nome, fase_alvo').eq('ativo', true),
-    supabase
-      .from('projetos')
-      .select('id, codigo, nome, fase')
-      .eq('ativo', true)
-      .order('created_at', { ascending: false }),
-  ]);
+  // O RLS restringe a leitura aos projetos da secretaria do usuário.
+  const { abertas, forms, projetos } = await comUsuario(perfil.id, async (db) => ({
+    abertas: await db.todas<ColetaAberta>(
+      'select fase_alvo, fecha_em, dias_restantes from public.vw_coletas_abertas order by fecha_em',
+    ),
+    forms: await db.todas<FormAtivo>('select id, slug, nome, fase_alvo from public.forms where ativo'),
+    projetos: await db.todas<ProjetoAtivo>(
+      'select id, codigo, nome, fase from public.projetos where ativo order by created_at desc',
+    ),
+  }));
 
-  const abertas = coletas.data ?? [];
   const coletaPorFase = new Map(abertas.map((c) => [c.fase_alvo, c]));
-  const formPorFase = new Map((forms.data ?? []).map((f) => [f.fase_alvo, f]));
+  const formPorFase = new Map(forms.map((f) => [f.fase_alvo, f]));
 
   // Novo projeto: um card por fase no seletor. O projeto nasce na fase escolhida;
   // fases sem coleta aberta ficam desabilitadas.
@@ -57,7 +60,7 @@ export default async function PaginaFormularios() {
   // Um cartão por projeto; as ações abrem num seletor. O projeto só entra na
   // lista se tiver ao menos uma ação com coleta aberta.
   const projetosTarefas: ProjetoTarefa[] = [];
-  for (const p of projetos.data ?? []) {
+  for (const p of projetos) {
     const idx = ORDEM_FASES.indexOf(p.fase as (typeof ORDEM_FASES)[number]);
     if (idx < 0) continue;
 

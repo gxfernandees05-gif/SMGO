@@ -1,72 +1,103 @@
 # Manual de implantação
 
-Supabase (banco, auth, storage) + Vercel (aplicação).
+Tudo roda no seu servidor, via Docker Compose: um container para o PostgreSQL 18 (`db`) e um
+para a aplicação Next.js (`app`, imagem multi-stage com output standalone). Não há nenhum
+serviço gerenciado — nem Supabase, nem Vercel.
+
+```
+docker-compose.yml
+ ├── db   postgres:18       volume dados-pg (dados do banco)
+ └── app  Dockerfile        volume uploads  (anexos em disco), porta 3000
+```
 
 ---
 
-## 1. Supabase
+## 1. Pré-requisitos
 
-### 1.1 Criar o projeto
+- **Docker Engine** com o plugin **Compose** (`docker compose version` deve responder).
+- **Node.js 22 + npm** na máquina que prepara o deploy — só para gerar o `bundle.sql` e rodar
+  as verificações (`npm run db:test` etc.). A aplicação em si é compilada **dentro** da imagem.
+- **git**, para clonar e atualizar.
 
-1. [supabase.com/dashboard](https://supabase.com/dashboard) → **New project**
-2. Região: **South America (São Paulo)** — menor latência para o município.
-3. Guarde a senha do banco.
+---
 
-### 1.2 Aplicar as migrations
-
-```bash
-npm i -g supabase
-supabase login
-supabase link --project-ref SEU_PROJECT_REF
-supabase db push
-```
-
-`db push` aplica os 15 arquivos de `supabase/migrations/` em ordem. O bucket `anexos` e suas
-policies são criados pela migration `…001100_storage`.
-
-### 1.3 Popular os cadastros de apoio
-
-O `supabase/seed.sql` traz permissões, secretarias, departamentos, bairros e empresas de exemplo.
-O caminho já está declarado em `supabase/config.toml` (`[db.seed] sql_paths`).
+## 2. Variáveis de ambiente
 
 ```bash
-supabase db push --include-seed
+cp .env.example .env
 ```
 
-O seed é idempotente (`on conflict do nothing`), então reaplicá-lo não duplica nada.
+| Variável | O que é |
+| --- | --- |
+| `POSTGRES_PASSWORD` | Senha do superusuário `postgres` (administração do banco) |
+| `SMGO_DB_PASSWORD` | Senha do usuário `smgo`, com o qual a aplicação conecta |
+| `SESSION_SECRET` | Assina o cookie de sessão (HMAC-SHA256). Gere com `openssl rand -base64 48` |
+| `NEXT_PUBLIC_SITE_URL` | URL pública do site — entra nos links de redefinição de senha |
+| `RESEND_API_KEY`, `RESEND_FROM` | Envio de e-mail via [Resend](https://resend.com). Opcional |
 
-> **Nunca** use `supabase db reset` em produção: ele **apaga o banco** antes de recriar.
+> **`SESSION_SECRET` é o segredo mais sensível do sistema**: quem o tiver forja sessões de
+> qualquer usuário, admin incluído. Não o versione, não o reutilize entre ambientes, e troque-o
+> se houver suspeita de vazamento (trocar invalida todos os cookies emitidos — as sessões em
+> `auth.sessions` continuam lá, mas nenhum cookie antigo volta a passar na assinatura).
 
-Revise `seed.sql` antes: as secretarias, bairros e empresas ali são de exemplo (baseados no
-Rio de Janeiro). Substitua pelos dados reais do seu município.
+`DATABASE_URL` e `UPLOADS_DIR` não precisam constar no `.env` de produção: o
+`docker-compose.yml` já os define para o container (`postgres://smgo:…@db:5432/smgo` e
+`/dados/uploads`, respectivamente).
 
-### 1.4 Autenticação
+Sem o Resend o sistema funciona, mas ficam de fora o **"Esqueci minha senha"** e o fluxo de
+criação de usuário **sem senha explícita** (que depende do e-mail de definição de senha). Para
+um sistema com usuários reais, configure-o.
 
-**Authentication → Providers → Email**
+---
 
-- Habilite *Email*.
-- **Desabilite "Enable email signups"**. Usuários são criados pelo administrador, não por
-  auto-cadastro.
-- Habilite *Confirm email* se for usar convite por e-mail.
+## 3. Subir
 
-**Authentication → URL Configuration**
+```bash
+npm run db:bundle             # concatena migrations + seed em supabase/bundle.sql
+docker compose up -d --build
+```
 
-- *Site URL*: `https://seu-dominio.gov.br`
-- *Redirect URLs*: adicione `https://seu-dominio.gov.br/redefinir-senha`
+No **primeiro boot** (volume de dados vazio), o Postgres executa, em ordem:
 
-Sem essa segunda entrada, o link de redefinição de senha não funciona.
+1. `docker/initdb/01-roles.sh` — cria os roles `anon`/`authenticated`/`service_role` e o
+   usuário de login `smgo` (membro dos três; a aplicação assume o papel certo por transação
+   com `SET LOCAL ROLE` — ver `src/lib/db.ts`);
+2. `scripts/dev/supabase-shim.sql` — cria os schemas `auth`/`storage`, `auth.users` e
+   `auth.uid()`;
+3. `supabase/bundle.sql` — todas as migrations e o seed.
 
-**Authentication → Email Templates** — traduza os textos para português.
+Esses scripts **só rodam com o volume vazio**. Para recriar o banco do zero:
+`docker compose down -v` (**apaga tudo**, banco e anexos) e suba de novo.
 
-### 1.5 Primeiro administrador
+> Revise `supabase/seed.sql` antes do primeiro boot: as secretarias, bairros e empresas ali são
+> **exemplos** (baseados no Rio de Janeiro). Substitua pelos dados reais do município. O seed é
+> idempotente (`on conflict do nothing`); reaplicá-lo não duplica nada.
 
-O gatilho `handle_new_user` cria **todo** usuário com papel `usuario`. É deliberado: honrar um
-`role` vindo de `raw_user_meta_data` permitiria auto-promoção no cadastro.
+Confira: `docker compose ps` (os dois serviços `running`, `db` com healthcheck `healthy`) e
+`docker compose logs -f app`. A aplicação atende em `http://localhost:3000`; em produção,
+coloque um proxy reverso com TLS (nginx/Caddy/Traefik) na frente — o cookie de sessão é
+`secure` e o middleware envia `Strict-Transport-Security`.
 
-1. **Authentication → Users → Add user** (marque *Auto Confirm User*).
-2. **SQL Editor**:
+A porta 5432 é publicada **apenas em `127.0.0.1`**, para administração local. Se não precisar,
+remova o bloco `ports` do serviço `db`.
+
+---
+
+## 4. Primeiro administrador
+
+Usuários são criados em **Admin → Usuários** — o que exige um admin logado. O primeiro,
+portanto, nasce por SQL (é o único momento em que isso é necessário):
+
+```bash
+docker compose exec db psql -U postgres -d smgo
+```
 
 ```sql
+-- 1. A conta. O trigger handle_new_user cria o profile automaticamente,
+--    sempre com papel 'usuario' (é deliberado: ver docs/ARQUITETURA.md).
+insert into auth.users (id, email) values (gen_random_uuid(), 'admin@prefeitura.gov.br');
+
+-- 2. A promoção.
 update public.profiles
    set role = 'admin',
        nome_completo = 'Nome do Administrador',
@@ -74,60 +105,44 @@ update public.profiles
  where email = 'admin@prefeitura.gov.br';
 ```
 
+Falta a senha. O hash (scrypt) é calculado pela aplicação em Node — não dá para gerá-lo em SQL
+puro. Dois caminhos:
+
+**a) Com Resend configurado (recomendado).** Abra a tela de login → **Esqueci minha senha** →
+informe o e-mail recém-criado. O link recebido define a senha e já autentica.
+
+**b) Sem e-mail.** Gere o hash localmente com a mesma rotina de `src/lib/auth/senha.ts`
+(formato `scrypt:N:r:p:salt_b64:hash_b64`, com N=16384, r=8, p=1):
+
+```bash
+node -e "const c=require('node:crypto');const s=c.randomBytes(16);const h=c.scryptSync(process.argv[1],s,64,{N:16384,r:8,p:1});console.log('scrypt:16384:8:1:'+s.toString('base64')+':'+h.toString('base64'))" 'UmaSenhaForte'
+```
+
+```sql
+update auth.users set encrypted_password = 'scrypt:16384:8:1:…cole a saída…' where email = 'admin@prefeitura.gov.br';
+```
+
 A partir daí, os demais usuários são criados pela própria interface (**Admin → Usuários**).
 
-### 1.6 Backups
-
-**Database → Backups**. Backups diários automáticos vêm nos planos pagos; *Point-in-Time
-Recovery* é recomendado para um sistema de registro público.
-
-A aplicação **não** executa backup por conta própria — delegar isso ao provedor evita cópias
-inconsistentes feitas pela camada de aplicação.
-
 ---
 
-## 2. Vercel
+## 5. Checklist de homologação
 
-### 2.1 Importar
+O que a verificação automatizada **já cobre**: lint, typecheck, build e os testes de
+comportamento do banco (`npm run db:test`, `npm run db:test:publico`), incluindo RLS,
+versionamento e imutabilidade.
 
-**New Project → Import Git Repository**. O Next.js é detectado automaticamente.
+O que **precisa** ser conferido manualmente contra o ambiente real, porque envolve rede,
+e-mail e disco:
 
-### 2.2 Variáveis de ambiente
-
-**Settings → Environment Variables** (Production, Preview e Development):
-
-| Variável | Onde obter | Exposta ao cliente? |
-| --- | --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | Settings → API → Project URL | sim |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Settings → API → anon public | sim |
-| `SUPABASE_SERVICE_ROLE_KEY` | Settings → API → service_role | **NÃO** |
-| `NEXT_PUBLIC_SITE_URL` | `https://seu-dominio.gov.br` | sim |
-
-> A `service_role` **ignora o RLS**. Nunca a prefixe com `NEXT_PUBLIC_`, nunca a envie ao
-> navegador, nunca a versione. Ela só é usada em rotas de servidor, na criação e elevação de
-> usuários. `src/lib/env.ts` lança uma exceção se `envServidor()` for chamado no cliente.
-
-### 2.3 Deploy
-
-`git push` na branch principal. A Vercel roda `next build`.
-
----
-
-## 3. Checklist de homologação
-
-O que a verificação automatizada **já cobre**: lint, typecheck, build e 66 testes de
-comportamento do banco (`npm run db:test`), incluindo RLS, versionamento e imutabilidade.
-
-O que **precisa** ser conferido manualmente contra o Supabase real, porque envolve rede, e-mail
-e Storage:
-
-- [ ] Login com o administrador criado no passo 1.5.
+- [ ] Login com o administrador criado no passo 4.
 - [ ] `/admin` abre o dashboard; um usuário comum digitando `/admin` é redirecionado.
 - [ ] **Admin → Usuários → Novo**: criar um usuário comum, vinculá-lo a uma secretaria.
 - [ ] O usuário recebe o e-mail de definição de senha e consegue entrar.
 - [ ] **Formulários → Projetos em Planejamento**: preencher parcialmente, sair, voltar.
       O rascunho deve ser retomado com o mesmo conteúdo.
-- [ ] Anexar um PDF. Confirmar que aparece em **Storage → anexos** sob `{submission_id}/…`.
+- [ ] Anexar um PDF. Confirmar que o arquivo aparece no volume de uploads
+      (`docker compose exec app ls /dados/uploads/anexos`) sob `{submission_id}/…`.
 - [ ] Tentar anexar um arquivo de outro tipo (ex.: `.exe`) — deve ser recusado.
 - [ ] Enviar o formulário. Um protocolo `SMGO-AAAA-NNNNNN` deve ser exibido.
 - [ ] O administrador recebe a notificação; o projeto aparece em **Admin → Projetos** com
@@ -137,12 +152,78 @@ e Storage:
 - [ ] **Admin → Formulários → Nova versão → Publicar**. Depois, reabrir a submissão antiga:
       ela deve continuar renderizando a **versão original**, intacta.
 - [ ] **Admin → Projetos → Exportar** nos três formatos (CSV, Excel, PDF).
-- [ ] **Admin → Logs**: o login, o envio e a exportação devem estar registrados, com IP.
-- [ ] Bloquear um usuário e confirmar que ele cai em `/bloqueado`.
+- [ ] **Admin → Logs**: o login, o envio e a exportação devem estar registrados.
+- [ ] Bloquear um usuário e confirmar que ele cai em `/bloqueado` — inclusive numa aba em que
+      já estava logado (a sessão é revogada em `auth.sessions`, não só o cookie).
+- [ ] Gerar um backup em **Admin → Configurações** e conferir que o ZIP contém `dados.json`
+      e os anexos.
 
 ---
 
-## 4. Operação
+## 6. Backup e restauração
+
+### Pela aplicação
+
+**Admin → Configurações** (rota `/api/backup`, somente admin) gera um ZIP com:
+
+- `dados.json` — todas as tabelas de negócio **e** `auth.users`, incluindo as senhas
+  (hasheadas com scrypt). Sem elas, um restore recriaria os perfis mas ninguém conseguiria
+  logar;
+- `anexos/…` — os arquivos do disco referenciados por `public.arquivos`.
+
+Trate o ZIP como material sensível e guarde-o **fora do servidor**.
+
+A restauração (**Admin → Configurações → Restaurar**, rota `/api/backup/restaurar`) faz
+**merge**: UPSERT por chave primária, na ordem de dependência, e regrava os anexos em disco.
+Não apaga dados atuais e **não** restaura `submission_answers` (derivada por trigger),
+`notificacoes` nem os logs append-only `historico`/`auditoria`.
+
+### Pela infraestrutura
+
+Para rotina automática (cron), o clássico funciona:
+
+```bash
+docker compose exec -T db pg_dump -U postgres -d smgo > backup-$(date +%F).sql
+docker run --rm -v smgo_uploads:/dados -v "$PWD":/backup alpine \
+  tar czf /backup/uploads-$(date +%F).tar.gz -C /dados .
+```
+
+Os dados vivem em dois volumes nomeados — `dados-pg` (banco) e `uploads` (anexos). O Compose
+os prefixa com o nome do projeto (`docker volume ls`); localize-os com
+`docker volume inspect <nome>`. **Backupear só o banco não basta**: os anexos não estão nele.
+
+---
+
+## 7. Atualização
+
+```bash
+git pull
+npm run db:bundle      # regenera supabase/bundle.sql com eventuais migrations novas
+```
+
+Os scripts de `initdb` **não** rodam de novo num volume já inicializado. Para aplicar
+migrations novas num banco existente, reaplique o bundle — ele é idempotente por construção
+(ver `docs/BANCO-DE-DADOS.md`):
+
+```bash
+docker compose exec -T db psql -U postgres -d smgo -v ON_ERROR_STOP=1 < supabase/bundle.sql
+```
+
+> Ressalva de sempre: `create table if not exists` **pula** uma tabela existente, mesmo
+> incompleta. Se uma execução anterior morreu no meio de um `CREATE TABLE`, rode
+> `supabase/reset.sql` antes — e ele **apaga os objetos**; em produção, só com backup em mãos.
+
+Depois, o rebuild da aplicação:
+
+```bash
+docker compose up -d --build
+```
+
+O banco não é derrubado; só o container `app` é recriado.
+
+---
+
+## 8. Operação
 
 ### Alterar um formulário
 
@@ -165,32 +246,36 @@ do histórico.
 ### Histórico e auditoria
 
 São **append-only**. Não há caminho — nem para o administrador, nem pela interface — de alterar
-ou apagar essas linhas. Só a `service_role`, fora da aplicação, conseguiria.
+ou apagar essas linhas. Só com acesso direto ao banco (`psql` como superusuário), fora da
+aplicação.
 
 ---
 
-## 5. Manutenção
+## 9. Manutenção
 
 Depois de qualquer alteração em `supabase/migrations/`:
 
 ```bash
-npm run db:test     # 66 asserções de comportamento
+npm run db:test     # comportamento do banco (Postgres embarcado, sem Docker)
 npm run db:types    # regenera src/types/database.types.ts
 npm run typecheck
+npm run db:bundle   # o bundle aplicado no deploy precisa refletir as migrations
 ```
 
-O harness sobe um PostgreSQL real embarcado, **sem Docker**, e reproduz o ambiente Supabase
-(schemas `auth`/`storage`, roles, `auth.uid()`) via `scripts/dev/supabase-shim.sql`.
+O harness de testes sobe um PostgreSQL real embarcado e reproduz o bootstrap de produção
+(schemas `auth`/`storage`, roles, `auth.uid()`) com o **mesmo**
+`scripts/dev/supabase-shim.sql` que o `docker-compose.yml` monta no `initdb`.
 
-### Rate limit em produção
+### Rate limit
 
-`src/lib/rate-limit.ts` mantém o estado **em memória**. Em serverless, cada instância tem seu
-contador; o limite efetivo é `limite × instâncias`. Para uma defesa real, troque o `Map` por
-Upstash Redis ou Vercel KV — a assinatura de `verificarLimite` foi mantida compatível de
-propósito.
+`src/lib/rate-limit.ts` mantém o estado em memória. Com um único container `app` isso funciona
+como anunciado; reiniciar o container zera os contadores, e múltiplas réplicas voltariam a
+diluir o limite (`limite × réplicas`). Para uma defesa distribuída, troque o `Map` por um
+Redis — a assinatura de `verificarLimite` foi mantida compatível de propósito.
 
-### Arquivos órfãos no Storage
+### Anexos órfãos
 
 Quando o usuário remove um anexo de um rascunho, o vínculo em `submissions.dados` é desfeito,
-mas o objeto permanece no bucket (só o administrador tem `DELETE` no Storage). Uma rotina
-periódica pode comparar `storage.objects` com `public.arquivos` e limpar o excedente.
+mas o arquivo permanece no disco (a remoção física é restrita). Uma rotina periódica pode
+comparar `public.arquivos` (coluna `storage_path`) com o conteúdo de
+`/dados/uploads/anexos` no volume `uploads` e limpar o excedente.

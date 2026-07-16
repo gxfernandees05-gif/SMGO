@@ -2,45 +2,57 @@ import { Link2 } from 'lucide-react';
 
 import { CabecalhoPagina } from '@/components/comum/cabecalho-pagina';
 import { EstadoVazio } from '@/components/comum/estado-vazio';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
+import { exigirAdmin } from '@/lib/auth';
 import { siteUrl } from '@/lib/env';
 import { rotuloSecretaria } from '@/lib/formatadores';
+import type { Tables } from '@/types/database.types';
 import { DialogoNovoLink } from './dialogo-novo-link';
 import { TabelaLinks } from './tabela-links';
 
 export const metadata = { title: 'Links públicos' };
 
+type LinhaLink = Tables<'links_publicos'> & {
+  forms: { nome: string; slug: string } | null;
+  secretarias: { nome: string; sigla: string } | null;
+};
+
 export default async function PaginaLinks() {
-  const supabase = await criarClienteServidor();
+  const perfil = await exigirAdmin();
 
-  const [links, forms, secretarias] = await Promise.all([
-    supabase
-      .from('links_publicos')
-      .select('*, forms(nome, slug), secretarias(nome, sigla)')
-      .order('created_at', { ascending: false }),
-    supabase.from('forms').select('id, nome').eq('ativo', true).order('ordem'),
-    supabase.from('secretarias').select('id, nome, sigla').eq('ativo', true).order('sigla'),
-  ]);
-
-  const envios = await supabase
-    .from('submissions')
-    .select('link_publico_id')
-    .not('link_publico_id', 'is', null);
+  const { links, forms, secretarias, contagens } = await comUsuario(perfil.id, async (db) => ({
+    links: await db.todas<LinhaLink>(
+      `select l.*,
+              case when f.id is null then null
+                   else json_build_object('nome', f.nome, 'slug', f.slug) end as forms,
+              case when s.id is null then null
+                   else json_build_object('nome', s.nome, 'sigla', s.sigla) end as secretarias
+         from public.links_publicos l
+         left join public.forms f on f.id = l.form_id
+         left join public.secretarias s on s.id = l.secretaria_id
+        order by l.created_at desc`,
+    ),
+    forms: await db.todas<Pick<Tables<'forms'>, 'id' | 'nome'>>(
+      'select id, nome from public.forms where ativo order by ordem',
+    ),
+    secretarias: await db.todas<Pick<Tables<'secretarias'>, 'id' | 'nome' | 'sigla'>>(
+      'select id, nome, sigla from public.secretarias where ativo order by sigla',
+    ),
+    // Contagem no banco — carregar todas as linhas só para contar não escala.
+    contagens: await db.todas<{ link_publico_id: string; total: number }>(
+      `select link_publico_id, count(*)::int as total
+         from public.submissions
+        where link_publico_id is not null
+        group by link_publico_id`,
+    ),
+  }));
 
   const enviosPorLink = new Map<string, number>();
-  for (const s of envios.data ?? []) {
-    if (s.link_publico_id) {
-      enviosPorLink.set(s.link_publico_id, (enviosPorLink.get(s.link_publico_id) ?? 0) + 1);
-    }
+  for (const c of contagens) {
+    enviosPorLink.set(c.link_publico_id, c.total);
   }
 
-  const novoLink = (
-    <DialogoNovoLink
-      forms={forms.data ?? []}
-      secretarias={secretarias.data ?? []}
-      baseUrl={siteUrl}
-    />
-  );
+  const novoLink = <DialogoNovoLink forms={forms} secretarias={secretarias} baseUrl={siteUrl} />;
 
   return (
     <>
@@ -50,7 +62,7 @@ export default async function PaginaLinks() {
         acoes={novoLink}
       />
 
-      {(links.data?.length ?? 0) === 0 ? (
+      {links.length === 0 ? (
         <EstadoVazio
           icone={Link2}
           titulo="Nenhum link criado"
@@ -59,7 +71,7 @@ export default async function PaginaLinks() {
         />
       ) : (
         <TabelaLinks
-          links={(links.data ?? []).map((l) => ({
+          links={links.map((l) => ({
             id: l.id,
             token: l.token,
             ativo: l.ativo,

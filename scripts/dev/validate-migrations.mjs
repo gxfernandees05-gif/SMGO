@@ -1,10 +1,10 @@
 import EmbeddedPostgres from 'embedded-postgres';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 
-const ROOT = 'C:/Users/gxfer/SMGO';
-const SCRATCH = 'C:/Users/gxfer/AppData/Local/Temp/claude/c--Users-gxfer-SMGO/373f0e9d-295f-4e47-b97c-ed79430da50c/scratchpad';
-const DATA_DIR = path.join(SCRATCH, 'pgdata');
+const ROOT = process.cwd();
+const DATA_DIR = path.join(os.tmpdir(), 'smgo-validate', 'pgdata');
 
 const pg = new EmbeddedPostgres({
   databaseDir: DATA_DIR,

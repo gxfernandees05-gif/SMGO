@@ -2,9 +2,11 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { criarClienteServidor, criarClienteAdmin } from '@/lib/supabase/server';
+import { comServico, comUsuario } from '@/lib/db';
 import { exigirAdmin } from '@/lib/auth';
-import { siteUrl } from '@/lib/env';
+import { gerarHashSenha } from '@/lib/auth/senha';
+import { invalidarSessoesDoUsuario } from '@/lib/auth/sessao';
+import { solicitarRedefinicaoPara } from '@/lib/auth/redefinicao';
 import type { ResultadoAcao } from '@/app/actions/submissoes';
 
 const textoOpcional = z
@@ -56,97 +58,133 @@ function erroValidacao(error: z.ZodError): ResultadoAcao<never> {
 }
 
 /**
- * Cria o usuário no auth (exige service_role: auth.admin.createUser) e, em
- * seguida, promove/ajusta o profile. O trigger handle_new_user cria o profile
- * com role 'usuario'; qualquer role/secretaria/departamento é aplicado DEPOIS,
- * pelo client admin. Passar role em user_metadata é ignorado pelo trigger.
+ * Cria o usuário no auth (exige service_role) e, em seguida, promove/ajusta o
+ * profile. O trigger handle_new_user cria o profile com role 'usuario';
+ * qualquer role/secretaria/departamento é aplicado DEPOIS, na mesma transação
+ * service_role — com auth.uid() nulo, o trigger profiles_protege_campos_sensiveis
+ * libera a alteração (é a saída deliberada para este caminho). Passar role em
+ * user_metadata é ignorado pelo trigger.
  */
 export async function criarUsuario(
   entrada: EntradaCriarUsuario,
 ): Promise<ResultadoAcao<{ id: string }>> {
-  await exigirAdmin();
+  const perfil = await exigirAdmin();
   const parsed = criarSchema.safeParse(entrada);
   if (!parsed.success) return erroValidacao(parsed.error);
 
-  const admin = criarClienteAdmin();
-
   // Sem senha explícita, geramos uma aleatória inutilizável: o usuário define a
-  // sua pela redefinição de senha. email_confirm evita o e-mail de confirmação.
+  // sua pela redefinição de senha.
   const senhaFinal = parsed.data.senha !== '' ? parsed.data.senha : `${crypto.randomUUID()}Aa1!`;
+  const hashSenha = await gerarHashSenha(senhaFinal);
 
-  const { data: criado, error: erroAuth } = await admin.auth.admin.createUser({
-    email: parsed.data.email,
-    password: senhaFinal,
-    email_confirm: true,
-    user_metadata: { nome_completo: parsed.data.nome_completo },
-  });
+  let id: string;
+  try {
+    id = await comServico(async (db) => {
+      const criado = await db.uma<{ id: string }>(
+        `insert into auth.users
+           (id, email, encrypted_password, email_confirmed_at, raw_user_meta_data, created_at, updated_at)
+         values
+           (gen_random_uuid(), $1, $2, now(), $3::jsonb, now(), now())
+         returning id`,
+        [
+          parsed.data.email,
+          hashSenha,
+          JSON.stringify({ nome_completo: parsed.data.nome_completo }),
+        ],
+      );
+      if (!criado) throw new Error('Não foi possível criar o usuário.');
 
-  if (erroAuth || !criado.user) {
-    const msg = erroAuth?.message ?? 'Não foi possível criar o usuário.';
-    if (/already been registered|already registered|exists/i.test(msg)) {
-      return { ok: false, erro: 'Já existe um usuário com este e-mail.', camposComErro: { email: 'E-mail já cadastrado.' } };
+      await db.exec(
+        `update public.profiles
+            set nome_completo   = $2,
+                cargo           = $3,
+                telefone        = $4,
+                role            = $5,
+                secretaria_id   = $6,
+                departamento_id = $7
+          where id = $1`,
+        [
+          criado.id,
+          parsed.data.nome_completo,
+          parsed.data.cargo,
+          parsed.data.telefone,
+          parsed.data.role,
+          parsed.data.secretaria_id,
+          parsed.data.departamento_id,
+        ],
+      );
+
+      return criado.id;
+    });
+  } catch (e) {
+    if ((e as { code?: string }).code === '23505') {
+      return {
+        ok: false,
+        erro: 'Já existe um usuário com este e-mail.',
+        camposComErro: { email: 'E-mail já cadastrado.' },
+      };
     }
-    return { ok: false, erro: msg };
+    return {
+      ok: false,
+      erro: e instanceof Error ? e.message : 'Não foi possível criar o usuário.',
+    };
   }
 
-  const { error: erroPerfil } = await admin
-    .from('profiles')
-    .update({
-      nome_completo: parsed.data.nome_completo,
-      cargo: parsed.data.cargo,
-      telefone: parsed.data.telefone,
-      role: parsed.data.role,
-      secretaria_id: parsed.data.secretaria_id,
-      departamento_id: parsed.data.departamento_id,
-    })
-    .eq('id', criado.user.id);
-
-  if (erroPerfil) return { ok: false, erro: erroPerfil.message };
-
   // Auditoria pela sessão do admin (registrar_auditoria exige auth.uid()).
-  const supabase = await criarClienteServidor();
-  await supabase.rpc('registrar_auditoria', {
-    p_acao: 'criacao',
-    p_entidade: 'profiles',
-    p_entidade_id: criado.user.id,
-    p_descricao: `Usuário "${parsed.data.nome_completo}" (${parsed.data.email}) criado.`,
-  });
+  await comUsuario(perfil.id, (db) =>
+    db.exec("select public.registrar_auditoria('criacao', 'profiles', $1, $2)", [
+      id,
+      `Usuário "${parsed.data.nome_completo}" (${parsed.data.email}) criado.`,
+    ]),
+  );
 
   revalidatePath('/admin/usuarios');
-  return { ok: true, dados: { id: criado.user.id } };
+  return { ok: true, dados: { id } };
 }
 
 export async function atualizarUsuario(
   id: string,
   entrada: EntradaEditarUsuario,
 ): Promise<ResultadoAcao> {
-  await exigirAdmin();
+  const perfil = await exigirAdmin();
   const parsed = editarSchema.safeParse(entrada);
   if (!parsed.success) return erroValidacao(parsed.error);
 
-  const supabase = await criarClienteServidor();
-  const { data, error } = await supabase
-    .from('profiles')
-    .update({
-      nome_completo: parsed.data.nome_completo,
-      cargo: parsed.data.cargo,
-      telefone: parsed.data.telefone,
-      role: parsed.data.role,
-      secretaria_id: parsed.data.secretaria_id,
-      departamento_id: parsed.data.departamento_id,
-    })
-    .eq('id', id)
-    .select('id');
+  try {
+    // UPDATE barrado pelo RLS não lança erro: afeta 0 linhas. Checar sempre.
+    const afetadas = await comUsuario(perfil.id, async (db) => {
+      const n = await db.exec(
+        `update public.profiles
+            set nome_completo   = $2,
+                cargo           = $3,
+                telefone        = $4,
+                role            = $5,
+                secretaria_id   = $6,
+                departamento_id = $7
+          where id = $1`,
+        [
+          id,
+          parsed.data.nome_completo,
+          parsed.data.cargo,
+          parsed.data.telefone,
+          parsed.data.role,
+          parsed.data.secretaria_id,
+          parsed.data.departamento_id,
+        ],
+      );
+      if (n === 0) return 0;
 
-  if (error) return { ok: false, erro: error.message };
-  if (!data || data.length === 0) return { ok: false, erro: 'Usuário não encontrado.' };
+      await db.exec("select public.registrar_auditoria('alteracao', 'profiles', $1, $2)", [
+        id,
+        `Usuário "${parsed.data.nome_completo}" atualizado.`,
+      ]);
+      return n;
+    });
 
-  await supabase.rpc('registrar_auditoria', {
-    p_acao: 'alteracao',
-    p_entidade: 'profiles',
-    p_entidade_id: id,
-    p_descricao: `Usuário "${parsed.data.nome_completo}" atualizado.`,
-  });
+    if (afetadas === 0) return { ok: false, erro: 'Usuário não encontrado.' };
+  } catch (e) {
+    return { ok: false, erro: e instanceof Error ? e.message : 'Falha ao atualizar o usuário.' };
+  }
 
   revalidatePath('/admin/usuarios');
   return { ok: true, dados: undefined };
@@ -159,22 +197,29 @@ export async function alternarBloqueioUsuario(id: string, bloquear: boolean): Pr
     return { ok: false, erro: 'Você não pode bloquear a própria conta.' };
   }
 
-  const supabase = await criarClienteServidor();
-  const { data, error } = await supabase
-    .from('profiles')
-    .update({ status: bloquear ? 'bloqueado' : 'ativo' })
-    .eq('id', id)
-    .select('id');
+  try {
+    const afetadas = await comUsuario(admin.id, async (db) => {
+      const n = await db.exec('update public.profiles set status = $2 where id = $1', [
+        id,
+        bloquear ? 'bloqueado' : 'ativo',
+      ]);
+      if (n === 0) return 0;
 
-  if (error) return { ok: false, erro: error.message };
-  if (!data || data.length === 0) return { ok: false, erro: 'Usuário não encontrado.' };
+      await db.exec("select public.registrar_auditoria('alteracao', 'profiles', $1, $2)", [
+        id,
+        bloquear ? 'Usuário bloqueado.' : 'Usuário desbloqueado.',
+      ]);
+      return n;
+    });
 
-  await supabase.rpc('registrar_auditoria', {
-    p_acao: 'alteracao',
-    p_entidade: 'profiles',
-    p_entidade_id: id,
-    p_descricao: bloquear ? 'Usuário bloqueado.' : 'Usuário desbloqueado.',
-  });
+    if (afetadas === 0) return { ok: false, erro: 'Usuário não encontrado.' };
+
+    // Revogação imediata: sem isto o bloqueado continuaria logado até a
+    // sessão expirar, mesmo com o status já trocado.
+    if (bloquear) await invalidarSessoesDoUsuario(id);
+  } catch (e) {
+    return { ok: false, erro: e instanceof Error ? e.message : 'Falha ao alterar o usuário.' };
+  }
 
   revalidatePath('/admin/usuarios');
   return { ok: true, dados: undefined };
@@ -183,7 +228,7 @@ export async function alternarBloqueioUsuario(id: string, bloquear: boolean): Pr
 /**
  * Exclui o usuário definitivamente.
  *
- * Apaga a conta no auth; o profile some por cascata (FK on delete cascade).
+ * Apaga a conta em auth.users; o profile some por cascata (FK on delete cascade).
  * Submissões e arquivos referenciam o autor com `on delete restrict` para
  * preservar o histórico: se o usuário tiver qualquer um deles, a exclusão é
  * barrada e orientamos a bloquear. Um admin não pode excluir a própria conta.
@@ -194,24 +239,30 @@ export async function excluirUsuario(id: string): Promise<ResultadoAcao> {
     return { ok: false, erro: 'Você não pode excluir a própria conta.' };
   }
 
-  const clienteAdmin = criarClienteAdmin();
-
   try {
-    const { data: perfil } = await clienteAdmin
-      .from('profiles')
-      .select('nome_completo, email')
-      .eq('id', id)
-      .maybeSingle();
+    const info = await comServico(async (db) => {
+      const perfil = await db.uma<{ nome_completo: string | null; email: string | null }>(
+        'select nome_completo, email from public.profiles where id = $1',
+        [id],
+      );
+      if (!perfil) return null;
 
-    if (!perfil) return { ok: false, erro: 'Usuário não encontrado.' };
+      // Registros que impedem a exclusão (FK on delete restrict).
+      const nSubmissoes = await db.valor<number>(
+        'select count(*)::int from public.submissions where created_by = $1',
+        [id],
+      );
+      const nArquivos = await db.valor<number>(
+        'select count(*)::int from public.arquivos where uploaded_by = $1',
+        [id],
+      );
 
-    // Registros que impedem a exclusão (FK on delete restrict).
-    const [{ count: nSubmissoes }, { count: nArquivos }] = await Promise.all([
-      clienteAdmin.from('submissions').select('id', { count: 'exact', head: true }).eq('created_by', id),
-      clienteAdmin.from('arquivos').select('id', { count: 'exact', head: true }).eq('uploaded_by', id),
-    ]);
+      return { perfil, nSubmissoes: nSubmissoes ?? 0, nArquivos: nArquivos ?? 0 };
+    });
 
-    if ((nSubmissoes ?? 0) > 0 || (nArquivos ?? 0) > 0) {
+    if (!info) return { ok: false, erro: 'Usuário não encontrado.' };
+
+    if (info.nSubmissoes > 0 || info.nArquivos > 0) {
       return {
         ok: false,
         erro:
@@ -220,18 +271,16 @@ export async function excluirUsuario(id: string): Promise<ResultadoAcao> {
       };
     }
 
-    const { error } = await clienteAdmin.auth.admin.deleteUser(id);
-    if (error) {
-      return { ok: false, erro: error.message || 'Não foi possível excluir o usuário.' };
-    }
+    // Sessões morrem antes da conta: revogação imediata do acesso.
+    await invalidarSessoesDoUsuario(id);
+    await comServico((db) => db.exec('delete from auth.users where id = $1', [id]));
 
-    const supabase = await criarClienteServidor();
-    await supabase.rpc('registrar_auditoria', {
-      p_acao: 'exclusao',
-      p_entidade: 'profiles',
-      p_entidade_id: id,
-      p_descricao: `Usuário "${perfil.nome_completo ?? id}" (${perfil.email ?? '—'}) excluído.`,
-    });
+    await comUsuario(admin.id, (db) =>
+      db.exec("select public.registrar_auditoria('exclusao', 'profiles', $1, $2)", [
+        id,
+        `Usuário "${info.perfil.nome_completo ?? id}" (${info.perfil.email ?? '—'}) excluído.`,
+      ]),
+    );
 
     revalidatePath('/admin/usuarios');
     return { ok: true, dados: undefined };
@@ -244,28 +293,27 @@ export async function excluirUsuario(id: string): Promise<ResultadoAcao> {
 /**
  * Envia o e-mail de redefinição de senha (fluxo de recuperação padrão).
  *
- * Optamos por resetPasswordForEmail em vez de generateLink: o link vai direto
- * ao usuário pelo provedor de e-mail e o administrador nunca manuseia o token
- * de recuperação. O destino é a mesma página /redefinir-senha do fluxo público.
+ * Usamos o mesmo fluxo público de recuperação: o link vai direto ao usuário
+ * pelo provedor de e-mail e o administrador nunca manuseia o token de
+ * recuperação. O destino é a mesma página /redefinir-senha do fluxo público.
  */
 export async function enviarRedefinicaoSenha(email: string): Promise<ResultadoAcao> {
-  await exigirAdmin();
+  const perfil = await exigirAdmin();
 
   const parsed = z.string().email().safeParse(email);
   if (!parsed.success) return { ok: false, erro: 'E-mail inválido.' };
 
-  const supabase = await criarClienteServidor();
-  const { error } = await supabase.auth.resetPasswordForEmail(parsed.data, {
-    redirectTo: `${siteUrl}/redefinir-senha`,
-  });
+  try {
+    await solicitarRedefinicaoPara(parsed.data);
+  } catch {
+    return { ok: false, erro: 'Não foi possível enviar o e-mail de redefinição.' };
+  }
 
-  if (error) return { ok: false, erro: 'Não foi possível enviar o e-mail de redefinição.' };
-
-  await supabase.rpc('registrar_auditoria', {
-    p_acao: 'alteracao',
-    p_entidade: 'profiles',
-    p_descricao: `Redefinição de senha enviada para ${parsed.data}.`,
-  });
+  await comUsuario(perfil.id, (db) =>
+    db.exec("select public.registrar_auditoria('alteracao', 'profiles', null, $1)", [
+      `Redefinição de senha enviada para ${parsed.data}.`,
+    ]),
+  );
 
   return { ok: true, dados: undefined };
 }

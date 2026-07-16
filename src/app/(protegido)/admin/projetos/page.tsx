@@ -12,7 +12,9 @@ import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
+import { exigirAdmin, type Perfil } from '@/lib/auth';
+import type { Enums } from '@/types/database.types';
 import {
   formatarMoedaCompacta,
   formatarPercentual,
@@ -26,13 +28,43 @@ export const metadata = { title: 'Projetos e obras' };
 
 const POR_PAGINA = 20;
 
+// Filtros de id vêm da URL; um valor fora do formato uuid faria a query falhar.
+// Ignorar o filtro inválido reproduz o comportamento antigo (lista vazia/sem filtro).
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 type Busca = Promise<Record<string, string | string[] | undefined>>;
+
+/** Linha de `vw_projetos_listagem` com os campos que a tabela consome. */
+type LinhaProjeto = {
+  id: string;
+  codigo: string;
+  nome: string;
+  fase: Enums<'projeto_fase'>;
+  risco: Enums<'nivel_risco'>;
+  bairro_nome: string | null;
+  secretaria_nome: string | null;
+  secretaria_sigla: string | null;
+  percentual_desenvolvimento: number | null;
+  percentual_fisico: number | null;
+  valor_estimado: number | null;
+  valor_contratado: number | null;
+  dias_atraso: number;
+  atrasado: boolean;
+  sem_atualizacao: boolean;
+  ultima_atualizacao: string;
+  total_registros: number;
+};
 
 function texto(v: string | string[] | undefined): string | undefined {
   return typeof v === 'string' && v.length > 0 ? v : undefined;
 }
 
-/** Traduz o parâmetro `ordem` em (coluna, direção). */
+function uuid(v: string | string[] | undefined): string | undefined {
+  const t = texto(v);
+  return t && UUID_RE.test(t) ? t : undefined;
+}
+
+/** Traduz o parâmetro `ordem` em (coluna, direção). Whitelist fechada: só estas colunas entram no SQL. */
 function ordenacao(chave: string | undefined): { coluna: string; ascendente: boolean } {
   switch (chave) {
     case 'antigos':
@@ -50,56 +82,84 @@ function ordenacao(chave: string | undefined): { coluna: string; ascendente: boo
   }
 }
 
-async function TabelaProjetos({ searchParams }: { searchParams: Busca }) {
+async function TabelaProjetos({ perfil, searchParams }: { perfil: Perfil; searchParams: Busca }) {
   const params = await searchParams;
-  const supabase = await criarClienteServidor();
 
   const pagina = Math.max(1, Number(texto(params.pagina) ?? '1'));
   const { coluna, ascendente } = ordenacao(texto(params.ordem));
 
-  let consulta = supabase.from('vw_projetos_listagem').select('*', { count: 'exact' });
+  // Filtros dinâmicos: condições e parâmetros andam juntos; nada de entrada
+  // do usuário interpolada na string SQL.
+  const where: string[] = [];
+  const parametros: unknown[] = [];
 
   const busca = texto(params.busca);
   if (busca) {
-    // Sanitizar é obrigatório: `.or()` monta uma string de filtro, e vírgulas
-    // ou parênteses no termo permitiriam ao usuário injetar novas condições.
+    // Sanitizar continua obrigatório: remove os curingas do LIKE para que o
+    // termo seja tratado como texto literal.
     const termo = sanitizarTermoBusca(busca);
-    if (termo) consulta = consulta.or(`nome.ilike.%${termo}%,codigo.ilike.%${termo}%`);
+    if (termo) {
+      parametros.push(`%${termo}%`);
+      where.push(`(nome ilike $${parametros.length} or codigo ilike $${parametros.length})`);
+    }
   }
 
   const fase = comoFase(texto(params.fase));
-  if (fase) consulta = consulta.eq('fase', fase);
+  if (fase) {
+    parametros.push(fase);
+    where.push(`fase = $${parametros.length}`);
+  }
 
-  const secretaria = texto(params.secretaria);
-  if (secretaria) consulta = consulta.eq('secretaria_id', secretaria);
+  const secretaria = uuid(params.secretaria);
+  if (secretaria) {
+    parametros.push(secretaria);
+    where.push(`secretaria_id = $${parametros.length}`);
+  }
 
-  const empresa = texto(params.empresa);
-  if (empresa) consulta = consulta.eq('empresa_id', empresa);
+  const empresa = uuid(params.empresa);
+  if (empresa) {
+    parametros.push(empresa);
+    where.push(`empresa_id = $${parametros.length}`);
+  }
 
-  const bairro = texto(params.bairro);
-  if (bairro) consulta = consulta.eq('bairro_id', bairro);
+  const bairro = uuid(params.bairro);
+  if (bairro) {
+    parametros.push(bairro);
+    where.push(`bairro_id = $${parametros.length}`);
+  }
 
   const risco = comoRisco(texto(params.risco));
-  if (risco) consulta = consulta.eq('risco', risco);
+  if (risco) {
+    parametros.push(risco);
+    where.push(`risco = $${parametros.length}`);
+  }
 
   const ano = comoAno(texto(params.ano));
   if (ano) {
     // Range em created_at, e não `extract(year ...)`: só o range usa o índice.
-    consulta = consulta
-      .gte('created_at', `${ano}-01-01T00:00:00Z`)
-      .lt('created_at', `${ano + 1}-01-01T00:00:00Z`);
+    parametros.push(`${ano}-01-01T00:00:00Z`, `${ano + 1}-01-01T00:00:00Z`);
+    where.push(`created_at >= $${parametros.length - 1} and created_at < $${parametros.length}`);
   }
 
   const inicio = (pagina - 1) * POR_PAGINA;
+  parametros.push(POR_PAGINA, inicio);
 
-  const { data: projetos, count } = await consulta
-    .order(coluna, { ascending: ascendente, nullsFirst: false })
-    .range(inicio, inicio + POR_PAGINA - 1);
+  const projetos = await comUsuario(perfil.id, (db) =>
+    db.todas<LinhaProjeto>(
+      // `coluna` vem da whitelist de ordenacao(); nunca da URL diretamente.
+      `select *, count(*) over() as total_registros
+         from public.vw_projetos_listagem
+        ${where.length ? `where ${where.join(' and ')}` : ''}
+        order by ${coluna} ${ascendente ? 'asc' : 'desc'} nulls last
+        limit $${parametros.length - 1} offset $${parametros.length}`,
+      parametros,
+    ),
+  );
 
-  const total = count ?? 0;
+  const total = projetos[0]?.total_registros ?? 0;
   const totalPaginas = Math.max(1, Math.ceil(total / POR_PAGINA));
 
-  if (!projetos || projetos.length === 0) {
+  if (projetos.length === 0) {
     return (
       <EstadoVazio
         icone={FolderKanban}
@@ -234,13 +294,19 @@ async function TabelaProjetos({ searchParams }: { searchParams: Busca }) {
 }
 
 export default async function PaginaProjetos({ searchParams }: { searchParams: Busca }) {
-  const supabase = await criarClienteServidor();
+  const perfil = await exigirAdmin();
 
-  const [secretarias, empresas, bairros] = await Promise.all([
-    supabase.from('secretarias').select('id, sigla, nome').eq('ativo', true).order('sigla'),
-    supabase.from('empresas').select('id, razao_social').eq('ativo', true).order('razao_social'),
-    supabase.from('bairros').select('id, nome').eq('ativo', true).order('nome'),
-  ]);
+  const { secretarias, empresas, bairros } = await comUsuario(perfil.id, async (db) => ({
+    secretarias: await db.todas<{ id: string; sigla: string; nome: string }>(
+      'select id, sigla, nome from public.secretarias where ativo order by sigla',
+    ),
+    empresas: await db.todas<{ id: string; razao_social: string }>(
+      'select id, razao_social from public.empresas where ativo order by razao_social',
+    ),
+    bairros: await db.todas<{ id: string; nome: string }>(
+      'select id, nome from public.bairros where ativo order by nome',
+    ),
+  }));
 
   const anoAtual = new Date().getFullYear();
   const anos = Array.from({ length: 5 }, (_, i) => anoAtual - i);
@@ -259,18 +325,18 @@ export default async function PaginaProjetos({ searchParams }: { searchParams: B
 
       <Suspense fallback={<Skeleton className="mb-4 h-24 w-full" />}>
         <FiltrosProjetos
-          secretarias={(secretarias.data ?? []).map((s) => ({
+          secretarias={secretarias.map((s) => ({
             valor: s.id,
             rotulo: rotuloSecretaria(s.sigla, s.nome),
           }))}
-          empresas={(empresas.data ?? []).map((e) => ({ valor: e.id, rotulo: e.razao_social }))}
-          bairros={(bairros.data ?? []).map((b) => ({ valor: b.id, rotulo: b.nome }))}
+          empresas={empresas.map((e) => ({ valor: e.id, rotulo: e.razao_social }))}
+          bairros={bairros.map((b) => ({ valor: b.id, rotulo: b.nome }))}
           anos={anos}
         />
       </Suspense>
 
       <Suspense fallback={<Skeleton className="h-96 w-full" />}>
-        <TabelaProjetos searchParams={searchParams} />
+        <TabelaProjetos perfil={perfil} searchParams={searchParams} />
       </Suspense>
     </>
   );

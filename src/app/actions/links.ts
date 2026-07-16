@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
 import { exigirAdmin } from '@/lib/auth';
 import { siteUrl } from '@/lib/env';
 import { enviarEmail } from '@/lib/email/resend';
@@ -24,38 +24,46 @@ export type EntradaCriarLink = z.infer<typeof criarSchema>;
 export async function criarLinkPublico(
   entrada: EntradaCriarLink,
 ): Promise<ResultadoAcao<{ id: string; token: string }>> {
-  await exigirAdmin();
+  const perfil = await exigirAdmin();
 
   const parsed = criarSchema.safeParse(entrada);
   if (!parsed.success) return { ok: false, erro: parsed.error.issues[0].message };
 
-  const supabase = await criarClienteServidor();
+  let link: { id: string; token: string } | null;
+  try {
+    link = await comUsuario(perfil.id, async (db) => {
+      // O token é gerado pelo DEFAULT da coluna (16 bytes aleatórios em hex).
+      // Gerá-lo no servidor Node não traria benefício e abriria espaço para erro.
+      const criado = await db.uma<{ id: string; token: string }>(
+        `insert into public.links_publicos (form_id, secretaria_id, descricao, expira_em, max_usos)
+         values ($1, $2, $3, $4, $5)
+         returning id, token`,
+        [
+          parsed.data.form_id,
+          parsed.data.secretaria_id,
+          parsed.data.descricao || null,
+          parsed.data.expira_em || null,
+          parsed.data.max_usos ?? null,
+        ],
+      );
 
-  // O token é gerado pelo DEFAULT da coluna (16 bytes aleatórios em hex).
-  // Gerá-lo no servidor Node não traria benefício e abriria espaço para erro.
-  const { data, error } = await supabase
-    .from('links_publicos')
-    .insert({
-      form_id: parsed.data.form_id,
-      secretaria_id: parsed.data.secretaria_id,
-      descricao: parsed.data.descricao || null,
-      expira_em: parsed.data.expira_em || null,
-      max_usos: parsed.data.max_usos ?? null,
-    })
-    .select('id, token')
-    .single();
+      if (!criado) return null;
 
-  if (error) return { ok: false, erro: error.message };
+      await db.exec(
+        "select public.registrar_auditoria('criacao', 'links_publicos', $1, 'Link público criado.')",
+        [criado.id],
+      );
 
-  await supabase.rpc('registrar_auditoria', {
-    p_acao: 'criacao',
-    p_entidade: 'links_publicos',
-    p_entidade_id: data.id,
-    p_descricao: 'Link público criado.',
-  });
+      return criado;
+    });
+  } catch (e) {
+    return { ok: false, erro: e instanceof Error ? e.message : 'Falha ao criar o link.' };
+  }
+
+  if (!link) return { ok: false, erro: 'Não foi possível criar o link.' };
 
   revalidatePath('/admin/links');
-  return { ok: true, dados: { id: data.id, token: data.token } };
+  return { ok: true, dados: { id: link.id, token: link.token } };
 }
 
 /**
@@ -63,24 +71,22 @@ export async function criarLinkPublico(
  * das submissões que o usaram) mas para de funcionar imediatamente.
  */
 export async function alternarLinkPublico(id: string, ativo: boolean): Promise<ResultadoAcao> {
-  await exigirAdmin();
-  const supabase = await criarClienteServidor();
+  const perfil = await exigirAdmin();
 
-  const { data, error } = await supabase
-    .from('links_publicos')
-    .update({ ativo })
-    .eq('id', id)
-    .select('id');
+  // UPDATE barrado pelo RLS não lança erro: afeta 0 linhas. Checar sempre.
+  const afetadas = await comUsuario(perfil.id, async (db) => {
+    const n = await db.exec('update public.links_publicos set ativo = $1 where id = $2', [ativo, id]);
+    if (n === 0) return 0;
 
-  if (error) return { ok: false, erro: error.message };
-  if (!data || data.length === 0) return { ok: false, erro: 'Link não encontrado.' };
+    await db.exec("select public.registrar_auditoria('alteracao', 'links_publicos', $1, $2)", [
+      id,
+      ativo ? 'Link reativado.' : 'Link revogado.',
+    ]);
 
-  await supabase.rpc('registrar_auditoria', {
-    p_acao: 'alteracao',
-    p_entidade: 'links_publicos',
-    p_entidade_id: id,
-    p_descricao: ativo ? 'Link reativado.' : 'Link revogado.',
+    return n;
   });
+
+  if (afetadas === 0) return { ok: false, erro: 'Link não encontrado.' };
 
   revalidatePath('/admin/links');
   return { ok: true, dados: undefined };
@@ -110,63 +116,81 @@ export async function criarLinkDoProjeto(
   projetoId: string,
   tipo: 'atualizar' | 'proxima',
 ): Promise<ResultadoAcao<{ id: string; token: string }>> {
-  await exigirAdmin();
+  const perfil = await exigirAdmin();
 
-  const supabase = await criarClienteServidor();
+  let resultado: ResultadoAcao<{ id: string; token: string }>;
+  try {
+    resultado = await comUsuario(perfil.id, async (db) => {
+      const projeto = await db.uma<{ id: string; secretaria_id: string | null; fase: string }>(
+        'select id, secretaria_id, fase from public.projetos where id = $1',
+        [projetoId],
+      );
 
-  const { data: projeto } = await supabase
-    .from('projetos')
-    .select('id, secretaria_id, fase')
-    .eq('id', projetoId)
-    .single();
+      if (!projeto) return { ok: false, erro: 'Projeto não encontrado.' };
+      if (!projeto.secretaria_id) {
+        return { ok: false, erro: 'O projeto não tem secretaria definida. Defina-a antes de gerar o link.' };
+      }
 
-  if (!projeto) return { ok: false, erro: 'Projeto não encontrado.' };
-  if (!projeto.secretaria_id) {
-    return { ok: false, erro: 'O projeto não tem secretaria definida. Defina-a antes de gerar o link.' };
+      const indiceAtual = ORDEM_FASES.indexOf(projeto.fase as FaseComForm);
+      if (indiceAtual < 0) {
+        return { ok: false, erro: `Não há formulário para a fase "${projeto.fase}".` };
+      }
+
+      const faseAlvo = tipo === 'atualizar' ? ORDEM_FASES[indiceAtual] : ORDEM_FASES[indiceAtual + 1];
+      if (!faseAlvo) {
+        return { ok: false, erro: 'Este projeto já está na última fase (Execução).' };
+      }
+
+      const form = await db.uma<{ id: string; nome: string }>(
+        'select id, nome from public.forms where fase_alvo = $1 and ativo',
+        [faseAlvo],
+      );
+
+      if (!form) return { ok: false, erro: `Nenhum formulário ativo para a fase "${faseAlvo}".` };
+
+      // O token vem do DEFAULT da coluna, como em criarLinkPublico.
+      const link = await db.uma<{ id: string; token: string }>(
+        `insert into public.links_publicos (form_id, secretaria_id, projeto_id, descricao)
+         values ($1, $2, $3, $4)
+         returning id, token`,
+        [
+          form.id,
+          projeto.secretaria_id,
+          projeto.id,
+          tipo === 'atualizar' ? 'Atualização da fase atual' : `Avanço para ${faseAlvo}`,
+        ],
+      );
+
+      if (!link) return { ok: false, erro: 'Não foi possível criar o link.' };
+
+      await db.exec("select public.registrar_auditoria('criacao', 'links_publicos', $1, $2)", [
+        link.id,
+        `Link ${tipo === 'atualizar' ? 'de atualização' : `de avanço (${faseAlvo})`} gerado para o projeto.`,
+      ]);
+
+      return { ok: true, dados: { id: link.id, token: link.token } };
+    });
+  } catch (e) {
+    return { ok: false, erro: e instanceof Error ? e.message : 'Falha ao criar o link.' };
   }
 
-  const indiceAtual = ORDEM_FASES.indexOf(projeto.fase as FaseComForm);
-  if (indiceAtual < 0) {
-    return { ok: false, erro: `Não há formulário para a fase "${projeto.fase}".` };
-  }
-
-  const faseAlvo = tipo === 'atualizar' ? ORDEM_FASES[indiceAtual] : ORDEM_FASES[indiceAtual + 1];
-  if (!faseAlvo) {
-    return { ok: false, erro: 'Este projeto já está na última fase (Execução).' };
-  }
-
-  const { data: form } = await supabase
-    .from('forms')
-    .select('id, nome')
-    .eq('fase_alvo', faseAlvo)
-    .eq('ativo', true)
-    .maybeSingle();
-
-  if (!form) return { ok: false, erro: `Nenhum formulário ativo para a fase "${faseAlvo}".` };
-
-  const { data, error } = await supabase
-    .from('links_publicos')
-    .insert({
-      form_id: form.id,
-      secretaria_id: projeto.secretaria_id,
-      projeto_id: projeto.id,
-      descricao: tipo === 'atualizar' ? 'Atualização da fase atual' : `Avanço para ${faseAlvo}`,
-    })
-    .select('id, token')
-    .single();
-
-  if (error) return { ok: false, erro: error.message };
-
-  await supabase.rpc('registrar_auditoria', {
-    p_acao: 'criacao',
-    p_entidade: 'links_publicos',
-    p_entidade_id: data.id,
-    p_descricao: `Link ${tipo === 'atualizar' ? 'de atualização' : `de avanço (${faseAlvo})`} gerado para o projeto.`,
-  });
+  if (!resultado.ok) return resultado;
 
   revalidatePath(`/admin/projetos/${projetoId}`);
-  return { ok: true, dados: { id: data.id, token: data.token } };
+  return resultado;
 }
+
+/** Linha do link com os dados agregados de formulário, secretaria e projeto. */
+type LinhaLinkEmail = {
+  token: string;
+  ativo: boolean;
+  expira_em: string | null;
+  descricao: string | null;
+  projeto_id: string | null;
+  forms: { nome: string; fase_alvo: string | null } | null;
+  secretarias: { nome: string; sigla: string } | null;
+  projetos: { codigo: string; nome: string; fase: string } | null;
+};
 
 /**
  * Envia o link de um formulário público por e-mail.
@@ -181,20 +205,28 @@ export async function enviarLinkPorEmail(
   email: string,
   nomeDestinatario?: string,
 ): Promise<ResultadoAcao> {
-  await exigirAdmin();
+  const perfil = await exigirAdmin();
 
   const parsed = z.string().email('E-mail inválido.').safeParse(email.trim());
   if (!parsed.success) return { ok: false, erro: 'E-mail inválido.' };
 
-  const supabase = await criarClienteServidor();
-
-  const { data: link } = await supabase
-    .from('links_publicos')
-    .select(
-      'token, ativo, expira_em, descricao, projeto_id, forms(nome, fase_alvo), secretarias(nome, sigla), projetos(codigo, nome, fase)',
-    )
-    .eq('id', linkId)
-    .single();
+  const link = await comUsuario(perfil.id, (db) =>
+    db.uma<LinhaLinkEmail>(
+      `select l.token, l.ativo, l.expira_em, l.descricao, l.projeto_id,
+              case when f.id is null then null
+                   else json_build_object('nome', f.nome, 'fase_alvo', f.fase_alvo) end as forms,
+              case when s.id is null then null
+                   else json_build_object('nome', s.nome, 'sigla', s.sigla) end as secretarias,
+              case when p.id is null then null
+                   else json_build_object('codigo', p.codigo, 'nome', p.nome, 'fase', p.fase) end as projetos
+         from public.links_publicos l
+         left join public.forms f on f.id = l.form_id
+         left join public.secretarias s on s.id = l.secretaria_id
+         left join public.projetos p on p.id = l.projeto_id
+        where l.id = $1`,
+      [linkId],
+    ),
+  );
 
   if (!link) return { ok: false, erro: 'Link não encontrado.' };
   if (!link.ativo) return { ok: false, erro: 'Este link está revogado. Reative-o antes de enviar.' };
@@ -227,30 +259,34 @@ export async function enviarLinkPorEmail(
   const envio = await enviarEmail({ para: parsed.data, assunto, html, texto });
   if (!envio.ok) return { ok: false, erro: envio.erro };
 
-  await supabase.rpc('registrar_auditoria', {
-    p_acao: 'alteracao',
-    p_entidade: 'links_publicos',
-    p_entidade_id: linkId,
-    p_descricao: `Link enviado por e-mail para ${parsed.data}.`,
-  });
+  await comUsuario(perfil.id, (db) =>
+    db.exec("select public.registrar_auditoria('alteracao', 'links_publicos', $1, $2)", [
+      linkId,
+      `Link enviado por e-mail para ${parsed.data}.`,
+    ]),
+  );
 
   revalidatePath('/admin/links');
   return { ok: true, dados: undefined };
 }
 
 export async function aprovarSubmissao(id: string): Promise<ResultadoAcao> {
-  await exigirAdmin();
-  const supabase = await criarClienteServidor();
+  const perfil = await exigirAdmin();
 
-  const { error } = await supabase.rpc('aprovar_submissao', { p_submission_id: id });
-  if (error) return { ok: false, erro: error.message.replace(/^.*?:\s*/, '') };
-
-  await supabase.rpc('registrar_auditoria', {
-    p_acao: 'alteracao',
-    p_entidade: 'submissions',
-    p_entidade_id: id,
-    p_descricao: 'Submissão aprovada e incorporada ao painel.',
-  });
+  try {
+    // A função no banco valida o estado e lança exceção com a mensagem de
+    // negócio; a auditoria só entra se a aprovação passar (mesma transação).
+    await comUsuario(perfil.id, async (db) => {
+      await db.exec('select public.aprovar_submissao($1)', [id]);
+      await db.exec(
+        "select public.registrar_auditoria('alteracao', 'submissions', $1, 'Submissão aprovada e incorporada ao painel.')",
+        [id],
+      );
+    });
+  } catch (e) {
+    const mensagem = e instanceof Error ? e.message : 'Falha ao aprovar a submissão.';
+    return { ok: false, erro: mensagem.replace(/^.*?:\s*/, '') };
+  }
 
   revalidatePath('/admin/submissoes');
   revalidatePath('/admin/projetos');
@@ -259,24 +295,22 @@ export async function aprovarSubmissao(id: string): Promise<ResultadoAcao> {
 }
 
 export async function devolverSubmissao(id: string, motivo: string): Promise<ResultadoAcao> {
-  await exigirAdmin();
+  const perfil = await exigirAdmin();
 
   if (!motivo.trim()) return { ok: false, erro: 'Informe o motivo da devolução.' };
 
-  const supabase = await criarClienteServidor();
-  const { error } = await supabase.rpc('devolver_submissao', {
-    p_submission_id: id,
-    p_motivo: motivo.trim(),
-  });
-
-  if (error) return { ok: false, erro: error.message.replace(/^.*?:\s*/, '') };
-
-  await supabase.rpc('registrar_auditoria', {
-    p_acao: 'alteracao',
-    p_entidade: 'submissions',
-    p_entidade_id: id,
-    p_descricao: `Submissão devolvida: ${motivo.trim()}`,
-  });
+  try {
+    await comUsuario(perfil.id, async (db) => {
+      await db.exec('select public.devolver_submissao($1, $2)', [id, motivo.trim()]);
+      await db.exec("select public.registrar_auditoria('alteracao', 'submissions', $1, $2)", [
+        id,
+        `Submissão devolvida: ${motivo.trim()}`,
+      ]);
+    });
+  } catch (e) {
+    const mensagem = e instanceof Error ? e.message : 'Falha ao devolver a submissão.';
+    return { ok: false, erro: mensagem.replace(/^.*?:\s*/, '') };
+  }
 
   revalidatePath('/admin/submissoes');
   return { ok: true, dados: undefined };

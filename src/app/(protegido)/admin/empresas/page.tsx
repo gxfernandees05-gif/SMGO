@@ -6,11 +6,12 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
 import { sanitizarTermoBusca } from '@/lib/busca';
 import { exigirAdmin } from '@/lib/auth';
 import { formatarCnpj, formatarTelefone } from '@/lib/validadores';
 import { cn } from '@/lib/utils';
+import type { Tables } from '@/types/database.types';
 import { DialogoEmpresa } from './dialogo-empresa';
 import { LinhaAcoesEmpresa } from './linha-acoes';
 
@@ -21,22 +22,32 @@ export default async function PaginaEmpresas({
 }: {
   searchParams: Promise<{ q?: string }>;
 }) {
-  await exigirAdmin();
+  const perfil = await exigirAdmin();
   const { q } = await searchParams;
-  const supabase = await criarClienteServidor();
 
-  let query = supabase.from('empresas').select('*').order('razao_social');
+  let filtro = '';
+  const params: unknown[] = [];
   if (q) {
     const termo = sanitizarTermoBusca(q);
     if (termo) {
+      params.push(`%${termo}%`);
+      const condicoes = [`razao_social ilike $1`, `nome_fantasia ilike $1`];
+      // CNPJ é armazenado só com dígitos; buscar pelos dígitos do termo.
       const digitos = termo.replace(/\D/g, '');
-      const condicoes = [`razao_social.ilike.%${termo}%`, `nome_fantasia.ilike.%${termo}%`];
-      if (digitos) condicoes.push(`cnpj.ilike.%${digitos}%`);
-      query = query.or(condicoes.join(','));
+      if (digitos) {
+        params.push(`%${digitos}%`);
+        condicoes.push(`cnpj ilike $2`);
+      }
+      filtro = `where (${condicoes.join(' or ')})`;
     }
   }
 
-  const { data: empresas } = await query;
+  const { empresas } = await comUsuario(perfil.id, async (db) => ({
+    empresas: await db.todas<Tables<'empresas'>>(
+      `select * from public.empresas ${filtro} order by razao_social`,
+      params,
+    ),
+  }));
 
   return (
     <>

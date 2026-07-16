@@ -10,7 +10,9 @@ import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
+import { exigirAdmin } from '@/lib/auth';
+import type { Enums } from '@/types/database.types';
 import { BotaoExportar } from '@/components/comum/botao-exportar';
 import { formatarDataHora, rotuloSecretaria } from '@/lib/formatadores';
 import { AcoesModeracao } from './acoes-moderacao';
@@ -21,31 +23,52 @@ const POR_PAGINA = 25;
 
 type Busca = Promise<Record<string, string | string[] | undefined>>;
 
+/** Linha de `vw_submissoes_listagem` com os campos que a tabela consome. */
+type LinhaSubmissao = {
+  id: string;
+  protocolo: string | null;
+  status: Enums<'submission_status'>;
+  form_nome: string;
+  form_versao: number;
+  anonima: boolean;
+  secretaria_nome: string | null;
+  secretaria_sigla: string | null;
+  autor_nome: string | null;
+  autor_email: string | null;
+  projeto_id: string | null;
+  projeto_codigo: string | null;
+  percentual_preenchimento: number | null;
+  motivo_devolucao: string | null;
+  submitted_at: string | null;
+  total_registros: number;
+};
+
 export default async function PaginaAdminSubmissoes({ searchParams }: { searchParams: Busca }) {
   const params = await searchParams;
-  const supabase = await criarClienteServidor();
+  const perfil = await exigirAdmin();
 
   const pagina = Math.max(1, Number(typeof params.pagina === 'string' ? params.pagina : '1'));
   const inicio = (pagina - 1) * POR_PAGINA;
 
-  const { data: submissoes, count } = await supabase
-    .from('vw_submissoes_listagem')
-    .select('*', { count: 'exact' })
-    .neq('status', 'rascunho')
-    // Pendentes de análise primeiro: é o que exige ação.
-    .order('status', { ascending: true })
-    .order('submitted_at', { ascending: false })
-    .range(inicio, inicio + POR_PAGINA - 1);
+  const { submissoes, pendentes } = await comUsuario(perfil.id, async (db) => ({
+    submissoes: await db.todas<LinhaSubmissao>(
+      // Pendentes de análise primeiro: é o que exige ação.
+      `select *, count(*) over() as total_registros
+         from public.vw_submissoes_listagem
+        where status <> 'rascunho'
+        order by status asc, submitted_at desc
+        limit $1 offset $2`,
+      [POR_PAGINA, inicio],
+    ),
+    pendentes: await db.valor<number>(
+      "select count(*)::int from public.submissions where status = 'em_analise'",
+    ),
+  }));
 
-  const { count: pendentes } = await supabase
-    .from('submissions')
-    .select('*', { count: 'exact', head: true })
-    .eq('status', 'em_analise');
-
-  const total = count ?? 0;
+  const total = submissoes[0]?.total_registros ?? 0;
   const totalPaginas = Math.max(1, Math.ceil(total / POR_PAGINA));
 
-  if (!submissoes || submissoes.length === 0) {
+  if (submissoes.length === 0) {
     return (
       <>
         <CabecalhoPagina titulo="Submissões" />

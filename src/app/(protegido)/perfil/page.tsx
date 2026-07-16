@@ -1,7 +1,7 @@
 import { CabecalhoPagina } from '@/components/comum/cabecalho-pagina';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
 import { exigirUsuario } from '@/lib/auth';
 import { formatarDataHora, rotular } from '@/lib/formatadores';
 import { FormularioPerfil } from './formulario-perfil';
@@ -10,11 +10,15 @@ export const metadata = { title: 'Meu perfil' };
 
 export default async function PaginaPerfil() {
   const perfil = await exigirUsuario();
-  const supabase = await criarClienteServidor();
 
-  const { data: secretaria } = perfil.secretaria_id
-    ? await supabase.from('secretarias').select('nome, sigla').eq('id', perfil.secretaria_id).single()
-    : { data: null };
+  const secretaria = perfil.secretaria_id
+    ? await comUsuario(perfil.id, (db) =>
+        db.uma<{ nome: string; sigla: string }>(
+          'select nome, sigla from public.secretarias where id = $1',
+          [perfil.secretaria_id],
+        ),
+      )
+    : null;
 
   return (
     <div className="mx-auto max-w-2xl">

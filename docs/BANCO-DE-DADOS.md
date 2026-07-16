@@ -1,6 +1,7 @@
 # Banco de dados
 
-PostgreSQL. 23 tabelas, 11 views, 12 tipos enumerados.
+PostgreSQL puro (imagem `postgres:18` no `docker-compose.yml`). 25 tabelas em `public` + 2 em
+`auth` (sessões e tokens de redefinição), 12 views, 12 tipos enumerados.
 Todas as tabelas de negócio têm Row Level Security habilitado.
 
 ---
@@ -10,8 +11,10 @@ Todas as tabelas de negócio têm Row Level Security habilitado.
 Aplicadas em ordem numérica.
 
 **Todas são idempotentes**: reaplicar qualquer arquivo (ou o `bundle.sql` inteiro) não duplica
-nada nem lança `already exists`. Isso importa porque o SQL Editor do Supabase não tem tabela de
-controle de migrations — quem cola à mão erra a ordem ou repete um arquivo.
+nada nem lança `already exists`. Isso importa porque não há tabela de controle de migrations:
+o `bundle.sql` (gerado por `npm run db:bundle`) é aplicado como um script único no primeiro
+boot do container do Postgres, e **reaplicado por inteiro** a cada atualização — quem aplica à
+mão erra a ordem ou repete um arquivo, e nada disso pode causar dano.
 
 Como a idempotência é obtida:
 
@@ -21,7 +24,7 @@ Como a idempotência é obtida:
 | enums | bloco `DO` que captura `duplicate_object` |
 | triggers, policies | `drop … if exists` imediatamente antes do `create` |
 | funções, views | `create or replace` |
-| linhas do seed e o bucket | `on conflict … do nothing` |
+| linhas do seed (e o registro legado do bucket) | `on conflict … do nothing` |
 
 > Ressalva: `create table if not exists` **pula** uma tabela já existente, mesmo incompleta. Se
 > uma execução anterior morreu no meio de um `CREATE TABLE`, rode `supabase/reset.sql` primeiro.
@@ -44,8 +47,27 @@ contagem de tabelas, views, enums, policies e triggers não mudou.
 | `…000850_submission_triggers` | Projeção de respostas, percentual, promoção para projeto, notificações |
 | `…000900_views_dashboard` | 11 views com `security_invoker` |
 | `…001000_rls_policies` | Todas as policies + `registrar_auditoria` + grants |
-| `…001100_storage` | Bucket `anexos` e policies do Storage |
+| `…001100_storage` | Convenção de caminho dos anexos, `storage_submission_owner()` e regras de acesso — hoje aplicadas pelas rotas `/api/anexos`, que executam as mesmas condições |
 | `…001200_formularios_oficiais` | Os 3 formulários do `.docx`, como versão 1 publicada |
+| `20260102…_links_publicos` | Links públicos por secretaria (`links_publicos`, funções `SECURITY DEFINER` do fluxo anônimo) |
+| `20260103…_links_por_projeto` | Link público amarrado a um projeto (progressão de fases) |
+| `20260104…_envio_publico_sem_identificacao` | Identificação individual opcional no envio público |
+| `20260105…_coletas` | Coletas: janela de preenchimento por período |
+| `20260106…_situacao_projeto` | Concluir/paralisar/cancelar projeto (função `SECURITY DEFINER`) |
+| `20260107…_auth_local` | Auth própria: `auth.sessions` (revogação de sessão) e `auth.reset_tokens` (redefinição de senha); grants só para `service_role` |
+
+### O schema `auth` agora é nosso
+
+Não existe mais o `auth` gerenciado do Supabase. O schema, a tabela `auth.users` e as funções
+`auth.uid()`/`auth.role()` são criados pelo bootstrap — `scripts/dev/supabase-shim.sql`, montado
+em `/docker-entrypoint-initdb.d/` pelo `docker-compose.yml` (e o mesmo arquivo usado pelos
+testes). Os roles `anon`/`authenticated`/`service_role` e o usuário de login `smgo` vêm de
+`docker/initdb/01-roles.sh`.
+
+`auth.uid()` continua lendo o GUC `request.jwt.claim.sub`, que a aplicação injeta com
+`SET LOCAL` a cada transação (`src/lib/db.ts`) — por isso nenhuma policy precisou mudar.
+As tabelas de sessão e de redefinição de senha vêm da migration `…auth_local`; `anon` e
+`authenticated` não têm privilégio algum no schema `auth`.
 
 ---
 
@@ -130,7 +152,7 @@ contagem de tabelas, views, enums, policies e triggers não mudou.
 | `form_fields_secao_mesma_versao` | FK composta: campo e seção sempre na mesma versão |
 | `form_fields_mapeia_projeto_ok` | Whitelist fechada de colunas promovíveis para `projetos` |
 | `arquivos_mime_permitido` | Só PDF, DOCX, XLSX, PNG, JPG, ZIP |
-| `arquivos_tamanho_maximo` | 25 MB, coerente com a policy do bucket |
+| `arquivos_tamanho_maximo` | 25 MB, o mesmo limite imposto pela rota `/api/anexos` |
 
 ### Índices únicos parciais
 
@@ -148,7 +170,7 @@ contagem de tabelas, views, enums, policies e triggers não mudou.
 
 | Trigger | Tabela(s) | O que faz |
 | --- | --- | --- |
-| `*_historico` | projetos, submissions, profiles, secretarias, empresas, departamentos, form_versions | Grava uma linha em `historico` por **campo alterado**, com IP e user-agent |
+| `*_historico` | projetos, submissions, profiles, secretarias, empresas, departamentos, form_versions | Grava uma linha em `historico` por **campo alterado** (com IP/user-agent — ver `request_ip()` abaixo) |
 | `form_versions_imutavel` | form_versions | Versão publicada só pode ir para `arquivada` |
 | `form_*_imutavel` | sections, fields, options | Estrutura de versão não-rascunho é congelada |
 | `submissions_sync_answers` | submissions | Reprojeta `dados` em `submission_answers` e calcula o percentual |
@@ -175,7 +197,7 @@ ramo quebra o trigger nas tabelas que não têm essa coluna. Pelo mesmo motivo, 
 | `publicar_versao_formulario(id, changelog)` | Publica, congela snapshot, arquiva a anterior, clona o próximo rascunho |
 | `montar_schema_snapshot(id)` | Serializa seções + campos + opções em jsonb |
 | `registrar_auditoria(...)` | Único caminho de escrita em `auditoria` para o usuário autenticado |
-| `request_ip()`, `request_user_agent()` | Lêem os headers expostos pelo PostgREST |
+| `request_ip()`, `request_user_agent()` | Lêem o GUC `request.headers`, que o PostgREST injetava. A aplicação o injeta em `comPapel` (`src/lib/db.ts`) a partir dos headers da requisição Next (`x-forwarded-for`/`x-real-ip`/`user-agent`); fora de uma requisição (build, script) o GUC não é definido e as colunas `ip`/`user_agent` ficam nulas |
 | `try_numeric/date/bool` | Casts tolerantes: JSON inválido vira `NULL`, não aborta a transação |
 | `is_valid_cnpj(text)` | Espelha `cnpjValido` em `src/lib/validadores.ts` — **mantenha os dois em sincronia** |
 
@@ -194,6 +216,7 @@ Todas com `security_invoker = true`.
 | `vw_ranking_secretarias` / `vw_ranking_empresas` | Rankings |
 | `vw_projetos_mapa` | Só o necessário para os marcadores |
 | `vw_submissoes_listagem` | Área do usuário e fila administrativa |
+| `vw_coletas_abertas` | Coletas com janela de preenchimento vigente |
 
 ---
 
@@ -212,8 +235,11 @@ Todas com `security_invoker = true`.
 | `notificacoes` | lê as suas; marca como lida | as suas + broadcasts |
 | `historico`, `auditoria` | nada | **somente leitura** |
 
-Storage (`bucket anexos`): o primeiro segmento do path é o `submission_id`, e é isso que amarra
-o objeto ao dono. Upload só em rascunho próprio; remoção só pelo administrador.
+Anexos (disco, via `/api/anexos`): o primeiro segmento do caminho é o `submission_id`, e é isso
+que amarra o arquivo ao dono (`storage_submission_owner()`). Upload só em rascunho próprio (ou
+por token de link público válido, sob `publico/{token}/`); download só para o dono ou o
+administrador. As rotas executam essas condições como o usuário (`comUsuario`/`comAnon`), então
+as regras vivem no banco, não em `if`s do TypeScript.
 
 ---
 

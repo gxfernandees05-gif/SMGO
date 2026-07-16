@@ -6,21 +6,38 @@ import { EstadoVazio } from '@/components/comum/estado-vazio';
 import { EtiquetaFase, EtiquetaRisco } from '@/components/comum/etiquetas';
 import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
 import { exigirUsuario } from '@/lib/auth';
 import { formatarMoedaCompacta, formatarPercentual, formatarRelativo } from '@/lib/formatadores';
 
 export const metadata = { title: 'Projetos e obras' };
 
+type LinhaProjeto = {
+  id: string;
+  codigo: string;
+  nome: string;
+  fase: string;
+  risco: string;
+  dias_atraso: number | null;
+  percentual_desenvolvimento: number | null;
+  percentual_fisico: number | null;
+  valor_contratado: number | null;
+  ultima_atualizacao: string | null;
+};
+
 export default async function PaginaProjetosUsuario() {
-  await exigirUsuario();
-  const supabase = await criarClienteServidor();
+  const perfil = await exigirUsuario();
 
   // A view é security_invoker: o RLS restringe a leitura à própria secretaria.
-  const { data: projetos } = await supabase
-    .from('vw_projetos_listagem')
-    .select('*')
-    .order('ultima_atualizacao', { ascending: false });
+  const projetos = await comUsuario(perfil.id, (db) =>
+    db.todas<LinhaProjeto>(
+      `select id, codigo, nome, fase, risco, dias_atraso,
+              percentual_desenvolvimento, percentual_fisico,
+              valor_contratado, ultima_atualizacao
+         from public.vw_projetos_listagem
+        order by ultima_atualizacao desc`,
+    ),
+  );
 
   return (
     <>
@@ -29,7 +46,7 @@ export default async function PaginaProjetosUsuario() {
         descricao="Acompanhe os projetos e obras vinculados à sua secretaria."
       />
 
-      {!projetos || projetos.length === 0 ? (
+      {projetos.length === 0 ? (
         <EstadoVazio
           icone={FolderKanban}
           titulo="Nenhum projeto"

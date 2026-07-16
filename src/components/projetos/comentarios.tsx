@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, MessageSquare, Send } from 'lucide-react';
 import { toast } from 'sonner';
@@ -10,11 +10,10 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Skeleton } from '@/components/ui/skeleton';
-import { criarClienteNavegador } from '@/lib/supabase/client';
+import { listarComentarios, publicarComentario } from '@/app/actions/consultas';
 import { formatarRelativo } from '@/lib/formatadores';
 
 export function Comentarios({ projetoId }: { projetoId: string }) {
-  const supabase = useMemo(() => criarClienteNavegador(), []);
   const queryClient = useQueryClient();
   const [texto, setTexto] = useState('');
 
@@ -22,31 +21,15 @@ export function Comentarios({ projetoId }: { projetoId: string }) {
 
   const { data, isLoading } = useQuery({
     queryKey: chave,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('comentarios')
-        .select('id, texto, created_at, usuario_id, profiles(nome_completo, email)')
-        .eq('projeto_id', projetoId)
-        .is('deleted_at', null)
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-      return data;
-    },
+    queryFn: () => listarComentarios(projetoId),
   });
 
   const publicar = useMutation({
     mutationFn: async (conteudo: string) => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('Sessão expirada.');
-
-      // A policy exige usuario_id = auth.uid(); enviar outro id resultaria em
-      // violação de WITH CHECK.
-      const { error } = await supabase
-        .from('comentarios')
-        .insert({ projeto_id: projetoId, usuario_id: user.id, texto: conteudo });
-
-      if (error) throw error;
+      // A action roda como o usuário logado e o RLS exige
+      // usuario_id = auth.uid(); 0 linhas inseridas vira erro aqui.
+      const r = await publicarComentario(projetoId, conteudo);
+      if (!r.ok) throw new Error(r.erro ?? 'Falha ao comentar.');
     },
     onSuccess: () => {
       setTexto('');

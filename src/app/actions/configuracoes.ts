@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
 import { exigirAdmin } from '@/lib/auth';
 import type { ResultadoAcao } from './submissoes';
 import type { Json } from '@/types/database.types';
@@ -11,8 +11,7 @@ import type { Json } from '@/types/database.types';
  * como `"SMGO"`. A UI edita tudo como string, então convertemos aqui.
  */
 export async function salvarConfiguracao(chave: string, valorBruto: string): Promise<ResultadoAcao> {
-  await exigirAdmin();
-  const supabase = await criarClienteServidor();
+  const perfil = await exigirAdmin();
 
   let valor: Json;
   try {
@@ -22,21 +21,25 @@ export async function salvarConfiguracao(chave: string, valorBruto: string): Pro
     valor = valorBruto;
   }
 
-  const { data, error } = await supabase
-    .from('configuracoes')
-    .update({ valor })
-    .eq('chave', chave)
-    .select('chave');
-
-  if (error) return { ok: false, erro: error.message };
-  if (!data || data.length === 0) return { ok: false, erro: 'Configuração não encontrada.' };
-
-  await supabase.rpc('registrar_auditoria', {
-    p_acao: 'alteracao',
-    p_entidade: 'configuracoes',
-    p_descricao: `Configuração "${chave}" alterada.`,
-    p_metadata: { chave, valor } as Json,
-  });
+  try {
+    // UPDATE barrado pelo RLS não lança erro: afeta 0 linhas. Checar sempre.
+    const afetadas = await comUsuario(perfil.id, async (db) => {
+      const n = await db.exec('update public.configuracoes set valor = $1::jsonb where chave = $2', [
+        JSON.stringify(valor),
+        chave,
+      ]);
+      if (n > 0) {
+        await db.exec(
+          "select public.registrar_auditoria('alteracao', 'configuracoes', null, $1, $2::jsonb)",
+          [`Configuração "${chave}" alterada.`, JSON.stringify({ chave, valor })],
+        );
+      }
+      return n;
+    });
+    if (afetadas === 0) return { ok: false, erro: 'Configuração não encontrada.' };
+  } catch (e) {
+    return { ok: false, erro: e instanceof Error ? e.message : 'Falha ao salvar a configuração.' };
+  }
 
   revalidatePath('/admin/configuracoes');
   return { ok: true, dados: undefined };

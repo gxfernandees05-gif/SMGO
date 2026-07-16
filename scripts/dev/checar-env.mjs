@@ -1,11 +1,12 @@
 /**
- * Confere o .env.local e testa a conexão real com o Supabase.
+ * Confere o .env.local e testa a conexão real com o Postgres.
  *
  *   npm run env:check
  *
- * Nunca imprime o valor de uma chave secreta.
+ * Nunca imprime o valor de um segredo.
  */
 import fs from 'node:fs';
+import pg from 'pg';
 
 const vals = {};
 for (const l of fs.readFileSync('.env.local', 'utf8').split('\n')) {
@@ -15,9 +16,9 @@ for (const l of fs.readFileSync('.env.local', 'utf8').split('\n')) {
   vals[t.slice(0, i).trim()] = t.slice(i + 1).trim().replace(/^["']|["']$/g, '');
 }
 
-const URL_ = vals.NEXT_PUBLIC_SUPABASE_URL ?? '';
-const ANON = vals.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '';
-const SERVICE = vals.SUPABASE_SERVICE_ROLE_KEY ?? '';
+const DATABASE_URL = vals.DATABASE_URL ?? '';
+const SESSION_SECRET = vals.SESSION_SECRET ?? '';
+const UPLOADS_DIR = vals.UPLOADS_DIR ?? './uploads';
 const SITE = vals.NEXT_PUBLIC_SITE_URL ?? '';
 
 let falhas = 0;
@@ -29,118 +30,53 @@ const ok = (r, cond, extra = '') => {
   }
 };
 
-/** Classifica sem revelar o valor. */
-function tipoChave(k) {
-  if (!k) return 'ausente';
-  if (/placeholder/i.test(k)) return 'PLACEHOLDER';
-  if (k.startsWith('sb_publishable_')) return 'publishable (pública)';
-  if (k.startsWith('sb_secret_')) return 'secret (SECRETA)';
-  if (k.startsWith('eyJ')) {
-    try {
-      const p = JSON.parse(Buffer.from(k.split('.')[1], 'base64').toString());
-      return `JWT legado role=${p.role}`;
-    } catch {
-      return 'JWT ilegível';
-    }
-  }
-  return 'formato desconhecido';
-}
-
-const secreta = (k) => k.startsWith('sb_secret_') || /"?role"?\s*:\s*"service_role"/.test(
-  k.startsWith('eyJ') ? Buffer.from(k.split('.')[1] ?? '', 'base64').toString() : '',
+console.log('\nVariáveis:');
+ok('DATABASE_URL definida', DATABASE_URL.length > 0);
+ok(
+  'DATABASE_URL é postgres://',
+  DATABASE_URL.startsWith('postgres://') || DATABASE_URL.startsWith('postgresql://'),
 );
+ok('DATABASE_URL sem placeholder', !/troque|senha-aqui|placeholder/i.test(DATABASE_URL));
+ok('SESSION_SECRET com 32+ caracteres', SESSION_SECRET.length >= 32, `tem ${SESSION_SECRET.length}`);
+ok('SESSION_SECRET sem placeholder', !/troque|placeholder/i.test(SESSION_SECRET));
+ok('NEXT_PUBLIC_SITE_URL é URL http(s)', SITE === '' || /^https?:\/\//.test(SITE));
 
-console.log('\n── Formato ──');
-console.log(`  info  ANON    = ${tipoChave(ANON)}`);
-console.log(`  info  SERVICE = ${tipoChave(SERVICE)}`);
-
-ok('URL é uma URL (e não uma chave)', /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(URL_), URL_ || '(vazia)');
-ok('URL não é o placeholder', !/SEU_REF|placeholder/i.test(URL_));
-ok('ANON não é placeholder', !!ANON && !/placeholder/i.test(ANON));
-ok('ANON não é a chave SECRETA', !secreta(ANON));
-ok('SERVICE não é placeholder', !!SERVICE && !/placeholder/i.test(SERVICE));
-ok('SERVICE não é a publishable', !SERVICE.startsWith('sb_publishable_'));
-ok('ANON != SERVICE', ANON !== SERVICE);
-ok('SITE_URL definida', /^https?:\/\//.test(SITE), SITE || '(vazia)');
-
-if (falhas > 0) {
-  console.log(`\n>> ${falhas} problema(s) de formato. Corrija antes de testar a conexão.\n`);
-  process.exit(1);
-}
-
-const base = URL_.replace(/\/$/, '');
-
-async function req(caminho, chave) {
-  const r = await fetch(`${base}${caminho}`, {
-    headers: { apikey: chave, Authorization: `Bearer ${chave}` },
-  });
-  let corpo = null;
-  try {
-    corpo = await r.json();
-  } catch {}
-  return { status: r.status, corpo };
-}
-
-console.log('\n── Conectividade ──');
+console.log('\nConexão:');
 try {
-  const r = await req('/rest/v1/secretarias?select=id&limit=1', ANON);
-  ok(`PostgREST responde (HTTP ${r.status})`, r.status < 500);
-  // Sem sessão, o RLS não deve entregar nenhuma linha à chave pública.
-  ok('RLS bloqueia a chave pública sem sessão', Array.isArray(r.corpo) && r.corpo.length === 0,
-     JSON.stringify(r.corpo)?.slice(0, 140));
-} catch (e) {
-  ok('PostgREST alcançável', false, e.message);
-}
+  const client = new pg.Client({ connectionString: DATABASE_URL, connectionTimeoutMillis: 8000 });
+  await client.connect();
 
-console.log('\n── Estado do banco (service_role) ──');
-for (const [rotulo, caminho, esperado] of [
-  ['secretarias (seed)', '/rest/v1/secretarias?select=id', 10],
-  ['permissões (seed)', '/rest/v1/permissoes?select=id', 24],
-  ['formulários publicados', '/rest/v1/form_versions?select=id&status=eq.publicada', 3],
-]) {
-  try {
-    const r = await req(caminho, SERVICE);
-    const n = Array.isArray(r.corpo) ? r.corpo.length : -1;
-    ok(`${rotulo} = ${esperado}`, n === esperado, `n=${n} ${JSON.stringify(r.corpo)?.slice(0, 100)}`);
-  } catch (e) {
-    ok(rotulo, false, e.message);
-  }
-}
+  const um = await client.query('select 1 as um');
+  ok('conecta e responde', um.rows[0]?.um === 1);
 
-// 89 campos = 28 (planejamento) + 27 (licitação) + 34 (execução).
-//
-// Duas armadilhas aqui:
-//  · contar `form_fields` inteiro dá falso negativo: assim que o admin abre uma
-//    nova versão, o rascunho clona todos os campos;
-//  · não há FK direta form_fields -> form_versions (a integridade vem da FK
-//    composta para form_sections), então o PostgREST não faz o embed. Daí os
-//    dois passos.
-try {
-  const versoes = await req('/rest/v1/form_versions?select=id&status=eq.publicada', SERVICE);
-  const ids = (versoes.corpo ?? []).map((v) => v.id);
-  const campos = await req(
-    `/rest/v1/form_fields?select=id&form_version_id=in.(${ids.join(',')})`,
-    SERVICE,
+  const perfis = await client.query("select to_regclass('public.profiles') is not null as existe");
+  ok(
+    'schema aplicado (public.profiles existe)',
+    perfis.rows[0]?.existe === true,
+    'aplique o banco (docker compose up / bundle.sql)',
   );
-  const n = Array.isArray(campos.corpo) ? campos.corpo.length : -1;
-  ok(`campos das versões publicadas = 89`, n === 89, `n=${n}`);
+
+  const papeis = await client.query(
+    "select count(*)::int as n from pg_roles where rolname in ('anon','authenticated','service_role')",
+  );
+  ok('papéis anon/authenticated/service_role existem', papeis.rows[0]?.n === 3);
+
+  const sessoes = await client.query("select to_regclass('auth.sessions') is not null as existe");
+  ok('auth.sessions existe (migration de auth local)', sessoes.rows[0]?.existe === true);
+
+  await client.end();
 } catch (e) {
-  ok('campos das versões publicadas', false, e.message);
+  ok('conexão com o Postgres', false, e.message);
 }
 
-console.log('\n── Usuários ──');
+console.log('\nUploads:');
 try {
-  const r = await req('/rest/v1/profiles?select=email,role,status', SERVICE);
-  if (!Array.isArray(r.corpo)) {
-    ok('profiles legível', false, JSON.stringify(r.corpo)?.slice(0, 160));
-  } else {
-    ok(`${r.corpo.length} perfil(is)`, r.corpo.length > 0);
-    for (const p of r.corpo) console.log(`        · ${p.email}  role=${p.role}  status=${p.status}`);
-    ok('há um admin ativo', r.corpo.some((p) => p.role === 'admin' && p.status === 'ativo'));
-  }
-} catch (e) {
-  ok('profiles legível', false, e.message);
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  fs.accessSync(UPLOADS_DIR, fs.constants.W_OK);
+  ok(`UPLOADS_DIR gravável (${UPLOADS_DIR})`, true);
+} catch {
+  ok(`UPLOADS_DIR gravável (${UPLOADS_DIR})`, false);
 }
 
-console.log(`\n${falhas === 0 ? '>> TUDO OK' : `>> ${falhas} problema(s)`}\n`);
+console.log(falhas === 0 ? '\nTudo certo.\n' : `\n${falhas} problema(s).\n`);
 process.exit(falhas === 0 ? 0 : 1);

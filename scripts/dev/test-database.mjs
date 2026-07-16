@@ -99,7 +99,7 @@ async function main() {
   const exec   = forms.rows.find((r) => r.slug === 'obras-em-execucao');
   check('Form 01 tem 7 seções',  Number(planej.secoes) === 7, `secoes=${planej.secoes}`);
   check('Form 02 tem 8 seções',  Number(licit.secoes) === 8,  `secoes=${licit.secoes}`);
-  check('Form 03 tem 10 seções', Number(exec.secoes) === 10,  `secoes=${exec.secoes}`);
+  check('Form 03 tem 9 seções', Number(exec.secoes) === 9,  `secoes=${exec.secoes}`);
 
   const opts = await c.query(`
     select count(*)::int as n from public.form_field_options fo
@@ -174,7 +174,7 @@ async function main() {
        join public.forms f on f.id = fv.form_id
       where f.slug = 'projetos-em-planejamento' and fv.status = 'publicada'`)).rows[0].id;
 
-  const bairro = (await c.query(`select id from public.bairros where nome = 'Tijuca'`)).rows[0].id;
+  const bairro = (await c.query(`select id from public.bairros where nome = 'Centro'`)).rows[0].id;
 
   let subId;
   await comoUsuario(c, uJoao, async () => {

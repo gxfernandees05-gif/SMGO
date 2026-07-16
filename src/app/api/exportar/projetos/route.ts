@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { exigirAdmin } from '@/lib/auth';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
 import { COLUNAS_PROJETOS, type LinhaProjeto } from '@/lib/exportacao/colunas';
 import { gerarCsv } from '@/lib/exportacao/csv';
 import { gerarExcel } from '@/lib/exportacao/excel';
@@ -27,7 +27,7 @@ type Formato = keyof typeof FORMATOS;
 const LIMITE = 10000;
 
 export async function GET(req: NextRequest) {
-  await exigirAdmin();
+  const perfil = await exigirAdmin();
 
   const params = req.nextUrl.searchParams;
   const formato = (params.get('formato') ?? 'csv') as Formato;
@@ -35,52 +35,91 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ erro: 'Formato inválido.' }, { status: 400 });
   }
 
-  const supabase = await criarClienteServidor();
-
-  let query = supabase.from('vw_projetos_listagem').select('*').limit(LIMITE);
-
   // Mesmos filtros da tela de Projetos, propagados via querystring.
-  // O termo de busca é sanitizado: sem isso, uma vírgula no texto fecharia a
-  // expressão do `.or()` e o usuário injetaria condições próprias.
+  // Toda entrada vira parâmetro $n — nada é interpolado na string SQL.
+  const where: string[] = [];
+  const valores: unknown[] = [];
+
+  // O termo de busca é sanitizado para tirar os curingas do LIKE: sem isso,
+  // um `%` no texto viraria coringa e mudaria o resultado da busca.
   const busca = sanitizarTermoBusca(params.get('busca') ?? '');
-  if (busca) query = query.or(`codigo.ilike.%${busca}%,nome.ilike.%${busca}%`);
-
-  const fase = comoFase(params.get('fase'));
-  if (fase) query = query.eq('fase', fase);
-
-  const risco = comoRisco(params.get('risco'));
-  if (risco) query = query.eq('risco', risco);
-
-  const prioridade = comoPrioridade(params.get('prioridade'));
-  if (prioridade) query = query.eq('prioridade', prioridade);
-
-  const situacao = comoCronograma(params.get('situacao'));
-  if (situacao) query = query.eq('situacao_cronograma', situacao);
-
-  const secretaria = params.get('secretaria');
-  if (secretaria) query = query.eq('secretaria_id', secretaria);
-
-  const empresa = params.get('empresa');
-  if (empresa) query = query.eq('empresa_id', empresa);
-
-  const bairro = params.get('bairro');
-  if (bairro) query = query.eq('bairro_id', bairro);
-
-  const ano = comoAno(params.get('ano'));
-  if (ano) query = query.eq('ano', ano);
-
-  if (params.get('estruturante') === 'true') query = query.eq('estruturante', true);
-  if (params.get('atrasado') === 'true') query = query.eq('atrasado', true);
-  if (params.get('sem_atualizacao') === 'true') query = query.eq('sem_atualizacao', true);
-
-  query = query.order('codigo', { ascending: true });
-
-  const { data, error } = await query;
-  if (error) {
-    return NextResponse.json({ erro: error.message }, { status: 500 });
+  if (busca) {
+    valores.push(`%${busca}%`);
+    where.push(`(codigo ilike $${valores.length} or nome ilike $${valores.length})`);
   }
 
-  const linhas = (data ?? []) as LinhaProjeto[];
+  const fase = comoFase(params.get('fase'));
+  if (fase) {
+    valores.push(fase);
+    where.push(`fase = $${valores.length}`);
+  }
+
+  const risco = comoRisco(params.get('risco'));
+  if (risco) {
+    valores.push(risco);
+    where.push(`risco = $${valores.length}`);
+  }
+
+  const prioridade = comoPrioridade(params.get('prioridade'));
+  if (prioridade) {
+    valores.push(prioridade);
+    where.push(`prioridade = $${valores.length}`);
+  }
+
+  const situacao = comoCronograma(params.get('situacao'));
+  if (situacao) {
+    valores.push(situacao);
+    where.push(`situacao_cronograma = $${valores.length}`);
+  }
+
+  const secretaria = params.get('secretaria');
+  if (secretaria) {
+    valores.push(secretaria);
+    where.push(`secretaria_id = $${valores.length}`);
+  }
+
+  const empresa = params.get('empresa');
+  if (empresa) {
+    valores.push(empresa);
+    where.push(`empresa_id = $${valores.length}`);
+  }
+
+  const bairro = params.get('bairro');
+  if (bairro) {
+    valores.push(bairro);
+    where.push(`bairro_id = $${valores.length}`);
+  }
+
+  // A view expõe `ano` como extract(year from created_at); filtrar pelo range
+  // de created_at é equivalente e aproveita índice na coluna original.
+  const ano = comoAno(params.get('ano'));
+  if (ano) {
+    valores.push(ano);
+    where.push(
+      `created_at >= make_date($${valores.length}, 1, 1) and created_at < make_date($${valores.length} + 1, 1, 1)`,
+    );
+  }
+
+  if (params.get('estruturante') === 'true') where.push('estruturante = true');
+  if (params.get('atrasado') === 'true') where.push('atrasado = true');
+  if (params.get('sem_atualizacao') === 'true') where.push('sem_atualizacao = true');
+
+  const sql = `
+    select *
+    from public.vw_projetos_listagem
+    ${where.length ? `where ${where.join(' and ')}` : ''}
+    order by codigo asc
+    limit ${LIMITE}
+  `;
+
+  let linhas: LinhaProjeto[];
+  try {
+    linhas = await comUsuario(perfil.id, (db) => db.todas<LinhaProjeto>(sql, valores));
+  } catch (e) {
+    const mensagem = e instanceof Error ? e.message : 'Falha ao consultar os projetos.';
+    return NextResponse.json({ erro: mensagem }, { status: 500 });
+  }
+
   const meta = FORMATOS[formato];
   const dataArquivo = new Date().toISOString().slice(0, 10);
   const nomeArquivo = `projetos-${dataArquivo}.${meta.ext}`;
@@ -97,11 +136,11 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  await supabase.rpc('registrar_auditoria', {
-    p_acao: 'exportacao',
-    p_entidade: 'projetos',
-    p_descricao: `Exportou ${linhas.length} projeto(s) em ${meta.ext.toUpperCase()}.`,
-  });
+  await comUsuario(perfil.id, (db) =>
+    db.exec("select public.registrar_auditoria('exportacao', 'projetos', null, $1)", [
+      `Exportou ${linhas.length} projeto(s) em ${meta.ext.toUpperCase()}.`,
+    ]),
+  );
 
   return new NextResponse(paraCorpoResposta(corpo), {
     status: 200,

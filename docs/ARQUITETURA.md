@@ -106,12 +106,41 @@ coluna arbitrário nunca chega ao trigger.
 O RLS é a única camada em que confiamos de verdade. As outras existem para dar boa experiência
 e defesa em profundidade.
 
+### Por que o RLS sobreviveu à saída do Supabase
+
+A migração para Postgres puro trocou o transporte (PostgREST → SQL parametrizado via `pg`),
+mas **não** o modelo de segurança. O truque está em `src/lib/db.ts`:
+
+- O bootstrap (`docker/initdb/01-roles.sh`) cria os **mesmos roles** que o Supabase usava —
+  `anon`, `authenticated`, `service_role` — e um usuário de login `smgo`, membro dos três.
+- Cada operação roda numa **transação** que assume o papel adequado com `SET LOCAL ROLE` e
+  injeta a identidade via `set_config('request.jwt.claim.sub', <uid>, true)` — exatamente o
+  GUC que `auth.uid()` lê. As policies não precisaram mudar uma linha.
+- O `true` no `set_config` (escopo local à transação) é o que impede a identidade de **vazar
+  para a próxima requisição** que pegar a mesma conexão do pool. Sem ele, um usuário herdaria
+  o `auth.uid()` do anterior.
+
+Três entradas, uma por papel:
+
+| Função | Papel assumido | RLS |
+| --- | --- | --- |
+| `comUsuario(userId, fn)` | `authenticated`, com `sub` = userId | aplicado |
+| `comAnon(fn)` | `anon` (fluxo de link público) | aplicado — e `anon` não tem policy alguma |
+| `comServico(fn)` | `service_role` (`bypassrls`) | **ignorado** |
+
+`comServico` substitui o antigo client admin com a `service_role` key. Vale a mesma regra de
+antes: só depois de já ter verificado que o chamador pode fazer a operação.
+
+`SET ROLE` não aceita parâmetro de query — o nome do papel é interpolado. Não é injeção porque
+`papel` vem de um tipo fechado (`'anon' | 'authenticated' | 'service_role'`), nunca de entrada
+externa. A armadilha seria alguém "generalizar" essa assinatura para receber uma string.
+
 ### Escalada de privilégio: dois pontos fechados
 
 **1. `handle_new_user` nunca lê `role` de `raw_user_meta_data`.**
-Esse campo é controlado pelo cliente no fluxo de signup. Honrá-lo permitiria a qualquer pessoa
-criar uma conta admin. Todo usuário nasce `usuario`; a elevação é feita depois, explicitamente,
-por uma rota administrativa com a `service_role`.
+Esse campo vem do chamador que insere em `auth.users`. Honrá-lo permitiria elevar uma conta no
+ato da criação. Todo usuário nasce `usuario`; a elevação é feita depois, explicitamente, pela
+Server Action administrativa (`criarUsuario`), dentro de `comServico`.
 
 **2. RLS não compara `OLD` com `NEW`.**
 A policy `profiles_update_proprio` deixa o usuário editar a própria linha. Sozinha, ela também
@@ -119,22 +148,25 @@ o deixaria trocar `role` para `admin`. Por isso existe o trigger
 `profiles_protege_campos_sensiveis`, que bloqueia mudanças em `role`, `status` e `secretaria_id`.
 
 Esse trigger tem uma saída deliberada: quando `auth.uid()` é nulo, não há usuário autenticado no
-contexto — é a `service_role` (rota administrativa), uma migration ou o seed. Sem essa saída,
-**nem o administrador conseguiria promover um usuário**, porque a `service_role` não carrega JWT
-e `is_admin()` seria sempre falso. Esse bug existiu e foi pego pelo teste da seção 3.
+contexto — é `comServico` (que não injeta `sub`), uma migration ou o seed. Sem essa saída,
+**nem o administrador conseguiria promover um usuário**, porque a `service_role` não carrega
+identidade e `is_admin()` seria sempre falso. Esse bug existiu e foi pego pelo teste da seção 3.
 
-### Injeção de filtro no PostgREST
+### SQL parametrizado — e o que restou da injeção de filtro
 
-`.or("nome.ilike.%TERMO%,codigo.ilike.%TERMO%")` monta uma **string** de filtro. Um `TERMO`
-contendo vírgula ou parêntese fecha a expressão e permite ao usuário anexar condições próprias.
-O RLS continua valendo, mas o resultado da consulta deixa de ser o pedido.
+Na era PostgREST, `.or("nome.ilike.%TERMO%,codigo.ilike.%TERMO%")` montava uma **string** de
+filtro: um `TERMO` com vírgula ou parêntese fechava a expressão e anexava condições próprias.
+Essa classe de injeção **deixou de existir** — todo acesso a dados agora é SQL parametrizado
+(`$1`, `$2`, …) via `pg`; valor nunca vira sintaxe.
 
-Todo termo passa por `sanitizarTermoBusca` (`src/lib/busca.ts`), que remove os metacaracteres do
-parser e os curingas do `LIKE`.
+Duas defesas continuam necessárias, por outros motivos:
 
-Da mesma forma, valores de enum vindos da query string passam por `src/lib/enums.ts` antes de
-chegarem a `.eq()`. Isso evita erro de conversão no Postgres **e** elimina a necessidade de
-`as never`.
+- `sanitizarTermoBusca` (`src/lib/busca.ts`) segue em uso: `%` e `_` são curingas **do `LIKE`**,
+  não do transporte. Sem a sanitização, um termo `%` devolveria a tabela inteira e um `_`
+  casaria qualquer caractere — o termo do usuário deve ser tratado como literal.
+- Valores de enum vindos da query string passam por `src/lib/enums.ts` antes de entrar na
+  consulta. Um valor fora do enum viraria erro de conversão no Postgres (aborta a transação
+  inteira, não só a consulta).
 
 ### Views e `security_invoker`
 
@@ -145,15 +177,76 @@ Todas as views deste projeto declaram `with (security_invoker = true)`.
 
 ### UPDATE barrado por RLS não lança erro
 
-Ele afeta **zero linhas**. Toda mutação usa `.select()` no retorno e verifica se veio alguma
-linha:
+Ele afeta **zero linhas**. Toda mutação verifica o número de linhas afetadas (`db.exec`
+devolve o `rowCount`):
 
 ```ts
-const { data, error } = await supabase.from('submissions').update({...}).eq('id', id).select('id');
-if (!data || data.length === 0) return { ok: false, erro: 'Rascunho não encontrado ou já enviado.' };
+const afetadas = await comUsuario(perfil.id, (db) =>
+  db.exec("delete from public.submissions where id = $1 and status = 'rascunho'", [submissionId]),
+);
+if (afetadas === 0) return { ok: false, erro: 'Rascunho não encontrado.' };
 ```
 
 Sem isso, a UI reportaria sucesso numa operação que não aconteceu.
+
+### Sessão: cookie HMAC **mais** linha em `auth.sessions`
+
+A autenticação é própria (sem Supabase Auth) e a sessão tem duas metades, cada uma com um
+papel distinto:
+
+- **O cookie prova a identidade.** É um token `base64url(payload).base64url(assinatura)`
+  assinado com HMAC-SHA256 (`src/lib/auth/token.ts`), carregando `sub` (usuário), `sid`
+  (sessão) e `exp`. Usa **Web Crypto**, não `node:crypto`, de propósito: o middleware roda no
+  runtime Edge, onde só a Web Crypto existe.
+- **A linha em `auth.sessions` prova que a sessão ainda vale.** Logout, troca de senha e
+  bloqueio **apagam a linha** — a sessão morre na hora, mesmo com o cookie ainda válido
+  criptograficamente. Sem essa linha, revogar uma sessão seria impossível até o `exp`.
+
+A divisão de trabalho decorre de uma restrição real: **o middleware não acessa o banco**. Ele
+roda em toda requisição e só verifica a assinatura e a expiração do cookie (barato, sem I/O).
+Quem decide acesso de verdade é `sessaoAtual()` (`src/lib/auth/sessao.ts`), no servidor, que
+confere assinatura **e** a linha viva em `auth.sessions`.
+
+Armadilha correspondente: passar pelo middleware **não** significa sessão válida — significa
+cookie bem-assinado. Qualquer decisão de autorização precisa partir de
+`sessaoAtual()`/`obterPerfil()`, nunca do fato de a requisição ter chegado.
+
+Detalhes que importam:
+
+- `verificarToken` devolve `null` para qualquer defeito (formato, assinatura, expiração) e
+  **nunca lança**: cookie corrompido é "não logado", não erro 500.
+- Senhas: scrypt via `node:crypto` (`src/lib/auth/senha.ts`), formato
+  `scrypt:N:r:p:salt_b64:hash_b64` em `auth.users.encrypted_password` — sem dependência externa,
+  e a comparação usa `timingSafeEqual`.
+- Redefinição de senha: token aleatório de 32 bytes circula **por e-mail** (Resend); no banco
+  fica só o **SHA-256** em `auth.reset_tokens` (`src/lib/auth/redefinicao.ts`). Um dump do banco
+  não redefine a senha de ninguém. Consumo e troca de senha acontecem na mesma transação, e a
+  troca invalida todas as sessões do usuário.
+- O login responde com mensagem genérica e verifica a senha **mesmo quando o e-mail não
+  existe** — a latência não denuncia contas válidas.
+
+### Anexos em disco, com as policies antigas viradas rota
+
+O Supabase Storage foi substituído por arquivos em disco (`UPLOADS_DIR`, um volume no Docker).
+A **convenção de caminho foi preservada**, porque é ela que amarra o arquivo ao dono:
+
+```
+{submission_id}/{id}-{nome}          fluxo autenticado
+publico/{token}/{id}-{nome}          fluxo por link público
+```
+
+A autorização não vive no filesystem — vive nas rotas de `/api/anexos`, que **espelham uma a
+uma as antigas policies do Storage**, executando a mesma condição SQL sob o mesmo papel:
+
+| Rota | Policy espelhada | Regra |
+| --- | --- | --- |
+| `POST /api/anexos` | `anexos_insert` | usuário ativo dono do **rascunho** (via `comUsuario`, então `auth.uid()` e `is_admin()` valem), ou admin |
+| `POST /api/anexos` (base `publico/{token}`) | `anexos_insert_publico` | `link_publico_valido(token)` via `comAnon`, sem login |
+| `GET /api/anexos/[...caminho]` | `anexos_select` | dono da submissão do primeiro segmento (`storage_submission_owner`), ou admin |
+
+`src/lib/arquivos.ts` cuida só do que o Storage fazia por baixo: `caminhoAbsoluto` resolve o
+caminho e **lança** se o resultado escapar de `UPLOADS_DIR/anexos` (path traversal); limites de
+MIME e de 25 MB reproduzem os do bucket — e continuam também como constraints em `arquivos`.
 
 ### Histórico e auditoria são append-only
 
@@ -169,24 +262,46 @@ do formulário — o que impede injeção de campos arbitrários em `submissions
 
 ### Rate limit
 
-`src/lib/rate-limit.ts` implementa janela fixa **em memória**. Limitação conhecida e documentada
-no código: em serverless, cada instância tem seu contador, então o limite efetivo é
-`limite × instâncias`. Freia força bruta ingênua; não é defesa distribuída. Para isso, troque o
-`Map` por Upstash Redis / Vercel KV — a assinatura de `verificarLimite` foi mantida compatível.
+`src/lib/rate-limit.ts` implementa janela fixa **em memória**. No deploy Docker a aplicação é
+**um único processo Node**, então o contador funciona como anunciado — a antiga ressalva de
+serverless (um contador por instância) só volta a valer se você escalar para múltiplas réplicas.
+Duas limitações permanecem: reiniciar o container zera os contadores, e não há coordenação
+entre réplicas. Para uma defesa distribuída, troque o `Map` por um Redis — a assinatura de
+`verificarLimite` foi mantida compatível de propósito.
 
 ---
 
 ## 3. Decisões de implementação
 
-### `getUser()`, nunca `getSession()`
+### `sessaoAtual()` → `obterPerfil()`, nunca o cookie sozinho
 
-`getSession()` lê o cookie e devolve o que estiver lá; pode ser forjado. `getUser()` valida o JWT
-contra o servidor de auth. Toda decisão de acesso usa `getUser()`.
+Os antigos `getUser()`/`getSession()` do Supabase não existem mais. O equivalente da distinção
+que eles carregavam sobreviveu: **ler o cookie não é validar a sessão**. `verificarToken` (só
+assinatura, usada no middleware) é o novo `getSession()`; `sessaoAtual()` — assinatura **mais**
+linha viva em `auth.sessions` — é o novo `getUser()`. Toda decisão de acesso passa por
+`sessaoAtual()`, via `obterPerfil()`/`exigirUsuario()`/`exigirAdmin()` (`src/lib/auth.ts`).
 
 ### `cache()` em `obterPerfil`
 
 Layout, página e componentes aninhados chamam `obterPerfil()` na mesma renderização. O
 `cache()` do React deduplica: uma consulta por request, não cinco.
+
+### O navegador não fala com o banco
+
+Não há client de banco no cliente — nem anon key, nem endpoint REST exposto. As consultas que o
+navegador dispara (notificações, comentários, opções de select) viraram **Server Actions**
+(`src/app/actions/consultas.ts`), consumidas via TanStack Query. A autorização é a mesma de
+qualquer outra rota: `exigirUsuario()` + `comUsuario` (RLS). O que mudou foi só o transporte;
+a superfície exposta encolheu.
+
+### Shapes do PostgREST preservados nos type parsers
+
+O PostgREST devolvia `numeric`/`int8` como `number` e datas como string ISO — e todo o código
+foi escrito sobre esses shapes. O `pg`, por padrão, devolve `numeric` como **string** e
+`timestamptz` como `Date`. Em vez de revisar cada consumidor, `src/lib/db.ts` configura
+`types.setTypeParser` para reproduzir os shapes antigos (INT8/NUMERIC → `Number`,
+TIMESTAMPTZ → string ISO). Remover esses parsers quebraria formatação e aritmética em pontos
+silenciosos do app.
 
 ### Base UI, não Radix
 
@@ -202,16 +317,14 @@ Também não existe `components/ui/form.tsx`; usamos React Hook Form diretamente
 
 ### Tipos do banco: gerador próprio
 
-`supabase gen types` sobe um container (docker/podman) mesmo com `--db-url`. Como o ambiente-alvo
-não tem Docker, `scripts/dev/gen-types.mjs` sobe um Postgres embarcado, aplica as migrations e
-introspecta o `pg_catalog` diretamente.
+O supabase-js se foi, mas `src/types/database.types.ts` ficou: as Server Actions continuam
+tipando linhas com `Tables<'profiles'>` etc. `scripts/dev/gen-types.mjs` sobe um Postgres
+embarcado (sem Docker), aplica as migrations e introspecta o `pg_catalog` diretamente — os
+tipos saem do schema **real**, não de uma descrição paralela dele.
 
-Dois detalhes que custaram um bug cada:
-
-- `supabase-js` exige `Tables`, `Views`, **`Functions`** e `Relationships` no tipo `Database`.
-  Sem `Functions`, toda query cai para `never` — inclusive as de tabela.
-- Um índice único **parcial** (`WHERE status = 'publicada'`) **não** torna a relação 1-para-1.
-  Tratá-lo como tal fazia `forms.form_versions` ser tipado como objeto em vez de array.
+Detalhe que custou um bug: um índice único **parcial** (`WHERE status = 'publicada'`) **não**
+torna a relação 1-para-1. Tratá-lo como tal fazia `forms.form_versions` ser tipado como objeto
+em vez de array.
 
 ### `extract(year from timestamptz)` não é indexável
 
@@ -238,15 +351,17 @@ em índices. O filtro "Ano" usa um range sobre `created_at`, que aproveita o ín
 - salvamentos não se sobrepõem.
 
 O `submissionId` só existe **depois** do primeiro salvamento — é ele que habilita o upload de
-anexos, porque o caminho do objeto no Storage começa pelo `submission_id`, e é assim que as
-policies amarram o arquivo ao seu dono.
+anexos, porque o caminho do arquivo em disco começa pelo `submission_id`, e é assim que as
+regras de `/api/anexos` amarram o arquivo ao seu dono.
 
 ---
 
 ## 4. Testes
 
-`scripts/dev/test-database.mjs` sobe um PostgreSQL embarcado (sem Docker), aplica as 15
-migrations e o seed, e exercita **66 asserções** sobre o comportamento real:
+`scripts/dev/test-database.mjs` sobe um PostgreSQL embarcado (sem Docker), aplica o
+`scripts/dev/supabase-shim.sql` (o mesmo arquivo que o Docker usa no bootstrap: cria os schemas
+`auth`/`storage`, os roles e `auth.uid()`), as migrations e o seed, e exercita dezenas de
+asserções sobre o comportamento real:
 
 | Seção | O que prova |
 | --- | --- |

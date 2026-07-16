@@ -4,28 +4,26 @@ import { CabecalhoPagina } from '@/components/comum/cabecalho-pagina';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
+import { exigirAdmin } from '@/lib/auth';
 import { formatarDataHora } from '@/lib/formatadores';
+import type { Tables } from '@/types/database.types';
 import { FormularioConfiguracoes } from './formulario-configuracoes';
 import { RestaurarBackup } from './restaurar-backup';
 
 export const metadata = { title: 'Configurações' };
 
 export default async function PaginaConfiguracoes() {
-  const supabase = await criarClienteServidor();
+  const perfil = await exigirAdmin();
 
-  const { data: configuracoes } = await supabase
-    .from('configuracoes')
-    .select('*')
-    .order('categoria')
-    .order('chave');
-
-  const { data: ultimaAlteracao } = await supabase
-    .from('configuracoes')
-    .select('updated_at')
-    .order('updated_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const { configuracoes, ultimaAlteracao } = await comUsuario(perfil.id, async (db) => ({
+    configuracoes: await db.todas<Tables<'configuracoes'>>(
+      'select * from public.configuracoes order by categoria, chave',
+    ),
+    ultimaAlteracao: await db.uma<{ updated_at: string }>(
+      'select updated_at from public.configuracoes order by updated_at desc limit 1',
+    ),
+  }));
 
   return (
     <>

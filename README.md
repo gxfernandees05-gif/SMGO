@@ -15,63 +15,67 @@ publica uma nova versão e **as respostas antigas nunca são alteradas**.
 | Framework | Next.js 15 (App Router, Server Components) |
 | Linguagem | TypeScript (strict) |
 | Estilo | Tailwind CSS v4 + shadcn/ui (Base UI) |
-| Banco | PostgreSQL via Supabase |
-| Auth | Supabase Auth (JWT) + Row Level Security |
+| Banco | PostgreSQL 18 (SQL parametrizado via `pg`) + Row Level Security |
+| Auth | Própria: senha scrypt, cookie de sessão HMAC + tabela de sessões |
+| Anexos | Disco local (volume Docker), rotas com checagem de permissão |
 | Formulários | React Hook Form + Zod (schema construído em runtime) |
-| Estado servidor | TanStack Query |
+| Estado servidor | TanStack Query (via Server Actions) |
 | Gráficos | Recharts |
 | Mapa | Leaflet + OpenStreetMap (sem chave de API) |
 | Exportação | ExcelJS, jsPDF, PapaParse |
-| Deploy | Vercel |
+| Deploy | Docker Compose (Postgres + app standalone) |
+
+O RLS continua sendo a camada real de autorização: a aplicação assume o papel adequado
+(`anon`/`authenticated`/`service_role`) com `SET LOCAL ROLE` a cada transação e injeta a
+identidade no GUC que `auth.uid()` lê. Ver [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md).
 
 ---
 
-## Começando
+## Começando (Docker)
 
 ### 1. Pré-requisitos
 
-- Node.js 20+
-- Uma conta no [Supabase](https://supabase.com)
-- Supabase CLI (`npm i -g supabase`) — opcional, mas recomendado
+- Docker + Docker Compose
+- Node.js 20+ (apenas para gerar o bundle do banco e rodar os testes)
 
-### 2. Instalar
+### 2. Configurar e subir
 
 ```bash
 npm install
-cp .env.example .env.local
+cp .env.example .env        # preencha senhas e SESSION_SECRET (openssl rand -base64 48)
+npm run db:bundle           # gera supabase/bundle.sql (migrations + seed)
+docker compose up -d --build
 ```
 
-Preencha `.env.local` com as chaves do seu projeto Supabase
-(**Dashboard → Settings → API**).
+No primeiro boot o banco é inicializado na ordem: roles (`docker/initdb/01-roles.sh`) →
+shim (`scripts/dev/supabase-shim.sql`) → bundle (21 migrations + seed). Para recriar do zero:
+`docker compose down -v`.
 
-### 3. Aplicar o banco
+### 3. Criar o primeiro administrador
+
+Todo usuário nasce com papel `usuario`, **de propósito** (ninguém se auto-promove no cadastro).
+Crie a conta e promova via SQL, depois defina a senha pelo fluxo "Esqueci minha senha":
 
 ```bash
-supabase link --project-ref SEU_PROJECT_REF
-supabase db push --include-seed   # 15 migrations + seed.sql
+docker compose exec db psql -U postgres -d smgo
 ```
 
-O seed (`supabase/seed.sql`) traz secretarias, bairros, empresas e o catálogo de permissões,
-e é idempotente. Os três formulários oficiais entram como **migration**, não como seed — são
-dados institucionais que produção precisa ter.
-
-### 4. Criar o primeiro administrador
-
-O gatilho `handle_new_user` cria todo usuário com papel `usuario`, **de propósito**: se o papel
-viesse de `raw_user_meta_data`, qualquer pessoa poderia se auto-promover no cadastro.
-
-Crie o usuário pelo Dashboard (**Authentication → Users → Add user**) e então promova-o:
-
 ```sql
+insert into auth.users (id, email) values (gen_random_uuid(), 'seu.email@prefeitura.gov.br');
 update public.profiles
    set role = 'admin',
        secretaria_id = (select id from public.secretarias where sigla = 'SMGO')
  where email = 'seu.email@prefeitura.gov.br';
 ```
 
-### 5. Rodar
+Com `RESEND_API_KEY` configurada, use **Esqueci minha senha** na tela de login para definir a
+senha. Sem e-mail configurado, ver alternativa em [`docs/IMPLANTACAO.md`](docs/IMPLANTACAO.md).
+
+### 4. Desenvolvimento local (sem Docker para o app)
 
 ```bash
+cp .env.example .env.local   # DATABASE_URL apontando para o Postgres do compose
+npm run env:check            # valida variáveis e testa a conexão
 npm run dev
 ```
 
@@ -88,13 +92,14 @@ npm run dev
 | `npm run db:validate` | Sobe um Postgres embarcado e aplica todas as migrations |
 | `npm run db:test` | 66 testes de comportamento do banco (triggers, RLS, versionamento) |
 | `npm run db:test:publico` | 49 testes do fluxo de link público (token, moderação, isolamento do `anon`) |
+| `npm run db:test:projeto` | 24 testes de links por projeto |
 | `npm run db:bundle` | Gera `supabase/bundle.sql` (migrations + seed, na ordem) |
-| `npm run env:check` | Valida `.env.local` e testa a conexão real com o Supabase |
+| `npm run env:check` | Valida `.env.local` e testa a conexão real com o Postgres |
 | `npm run db:types` | Regenera `src/types/database.types.ts` a partir do schema |
 
-Os três últimos usam `embedded-postgres`: baixam binários reais do PostgreSQL e rodam
-**sem Docker e sem privilégio de administrador**. Rode `npm run db:test` depois de qualquer
-alteração em `supabase/migrations/`.
+Os scripts de banco usam `embedded-postgres`: baixam binários reais do PostgreSQL e rodam
+**sem Docker e sem privilégio de administrador**. Rode `npm run db:test` (e `db:bundle`) depois
+de qualquer alteração em `supabase/migrations/`.
 
 ---
 
@@ -110,8 +115,9 @@ os próprios protocolos. Não acessa nenhuma área administrativa.
 **Administrador** — dashboard, projetos, submissões, versionamento de formulários, cadastros
 (usuários, secretarias, departamentos, empresas), logs, auditoria, exportações e configurações.
 
-A separação é imposta em **três camadas independentes**: middleware (sessão), layout de servidor
-(`exigirAdmin()`) e Row Level Security no banco. Furar uma não é suficiente.
+A separação é imposta em **três camadas independentes**: middleware (assinatura do cookie de
+sessão), layout de servidor (`exigirAdmin()`) e Row Level Security no banco. Furar uma não é
+suficiente.
 
 ---
 
@@ -120,7 +126,7 @@ A separação é imposta em **três camadas independentes**: middleware (sessão
 - [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md) — decisões de projeto, motor de formulários dinâmicos, segurança
 - [`docs/LINKS-PUBLICOS.md`](docs/LINKS-PUBLICOS.md) — preenchimento sem login, por token, com fila de moderação
 - [`docs/BANCO-DE-DADOS.md`](docs/BANCO-DE-DADOS.md) — modelagem relacional, tabelas, triggers, RLS
-- [`docs/IMPLANTACAO.md`](docs/IMPLANTACAO.md) — manual de implantação (Supabase + Vercel)
+- [`docs/IMPLANTACAO.md`](docs/IMPLANTACAO.md) — manual de implantação (Docker Compose)
 
 ---
 
@@ -135,6 +141,7 @@ src/
 │   │   ├── minhas-submissoes/
 │   │   └── perfil/
 │   ├── actions/            # Server Actions (toda mutação passa por aqui)
+│   ├── api/anexos/         # upload/download de anexos (substitui o Storage)
 │   ├── api/exportar/       # Route Handlers de exportação
 │   └── login/ …            # rotas públicas
 ├── components/
@@ -145,18 +152,22 @@ src/
 │   ├── comum/              # cabeçalho, cards, etiquetas, estado vazio
 │   └── ui/                 # shadcn/ui
 ├── lib/
-│   ├── formularios/        # tipos, Zod runtime, condicionais, normalização
-│   ├── supabase/           # clients (navegador, servidor, admin)
-│   ├── exportacao/         # CSV, Excel, PDF
+│   ├── db.ts               # pg + RLS (comUsuario / comAnon / comServico)
 │   ├── auth.ts             # obterPerfil, exigirUsuario, exigirAdmin
+│   ├── auth/               # senha (scrypt), token HMAC, sessão, redefinição
+│   ├── arquivos.ts         # anexos em disco (UPLOADS_DIR)
+│   ├── formularios/        # tipos, Zod runtime, condicionais, normalização
+│   ├── exportacao/         # CSV, Excel, PDF
 │   ├── enums.ts            # validação de enums vindos da query string
 │   └── busca.ts            # sanitização de termo de busca
 └── types/database.types.ts # GERADO — não editar
 
 supabase/
-├── migrations/             # 15 arquivos, ordem numérica
+├── migrations/             # 21 arquivos, ordem numérica (o nome do diretório é histórico)
+├── bundle.sql              # GERADO — migrations + seed na ordem
 └── seed.sql
 
+docker/initdb/              # bootstrap do banco no primeiro boot do compose
 scripts/dev/                # harness de validação do banco (Postgres embarcado)
 ```
 
@@ -168,10 +179,12 @@ scripts/dev/                # harness de validação do banco (Postgres embarcad
 | --- | --- |
 | `npm run lint` | limpo |
 | `npm run typecheck` | limpo |
-| `npm run build` | 24 rotas compiladas |
+| `npm run build` | 26 rotas compiladas |
+| `npm run db:validate` | 21 migrations + seed |
 | `npm run db:test` | 66/66 |
 | `npm run db:test:publico` | 49/49 |
+| `npm run db:test:projeto` | 24/24 |
 
-O que **não** foi verificado end-to-end: os fluxos de UI contra um Supabase real
-(login, upload no Storage, envio de e-mail de redefinição). Ver
-[`docs/IMPLANTACAO.md`](docs/IMPLANTACAO.md#3-checklist-de-homologação).
+O que **não** foi verificado end-to-end: os fluxos de UI contra o compose rodando
+(login, upload de anexo, e-mail de redefinição via Resend). Ver
+[`docs/IMPLANTACAO.md`](docs/IMPLANTACAO.md).

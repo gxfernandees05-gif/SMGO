@@ -83,7 +83,7 @@ async function main() {
 
   const secretaria = (await c.query(`select id from public.secretarias where sigla='SMGO'`)).rows[0].id;
   const form = (await c.query(`select id from public.forms where slug='projetos-em-planejamento'`)).rows[0].id;
-  const bairro = (await c.query(`select id from public.bairros where nome='Tijuca'`)).rows[0].id;
+  const bairro = (await c.query(`select id from public.bairros where nome='Centro'`)).rows[0].id;
 
   console.log('\n=== 1. Criação do link (só admin) ===');
   await comoUsuario(c, uAdmin, async () => {
@@ -117,7 +117,7 @@ async function main() {
     const j = r.rows[0].j;
     check('devolve o schema do formulário', Array.isArray(j.schema.secoes) && j.schema.secoes.length === 7);
     check('devolve a secretaria do link', j.secretaria.sigla === 'SMGO');
-    check('devolve opções de bairros', j.opcoes.bairros.length === 15, `n=${j.opcoes.bairros.length}`);
+    check('devolve opções de bairros', j.opcoes.bairros.length === 50, `n=${j.opcoes.bairros.length}`);
     check('devolve versão publicada', j.versao === 1);
   });
 

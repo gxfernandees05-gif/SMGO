@@ -1,7 +1,7 @@
 'use server';
 
 import { headers } from 'next/headers';
-import { criarClientePublico } from '@/lib/supabase/publico';
+import { comAnon } from '@/lib/db';
 import { construirEsquema } from '@/lib/formularios/zod';
 import { limparCamposOcultos } from '@/lib/formularios/condicional';
 import { normalizarDados } from '@/lib/formularios/servidor';
@@ -40,14 +40,20 @@ export async function carregarFormularioPublico(
 ): Promise<ResultadoAcao<FormularioPublico>> {
   if (!TOKEN.test(token)) return { ok: false, erro: 'Link inválido.' };
 
-  const supabase = criarClientePublico();
-  const { data, error } = await supabase.rpc('obter_formulario_publico', { p_token: token });
+  let dados: FormularioPublico | null;
+  try {
+    dados = await comAnon((db) =>
+      db.valor<FormularioPublico>('select public.obter_formulario_publico(p_token => $1)', [token]),
+    );
+  } catch (e) {
+    // A função levanta exceção com a razão exata (revogado, expirado, esgotado).
+    const mensagem = e instanceof Error ? e.message : 'Link inválido.';
+    return { ok: false, erro: mensagem.replace(/^.*?:\s*/, '') };
+  }
 
-  // A função levanta exceção com a razão exata (revogado, expirado, esgotado).
-  if (error) return { ok: false, erro: error.message.replace(/^.*?:\s*/, '') };
-  if (!data) return { ok: false, erro: 'Link inválido.' };
+  if (!dados) return { ok: false, erro: 'Link inválido.' };
 
-  return { ok: true, dados: data as unknown as FormularioPublico };
+  return { ok: true, dados };
 }
 
 /**
@@ -111,20 +117,36 @@ export async function enviarFormularioPublico(entrada: {
     opcoes.empresas,
   );
 
-  const supabase = criarClientePublico();
-  const { data, error } = await supabase.rpc('enviar_submissao_publica', {
-    p_token: entrada.token,
-    p_dados: dados as never,
-    // Identificação de quem preenche não é mais coletada no formulário público;
-    // a RPC aceita vazio e grava null.
-    p_nome: '',
-    p_email: '',
-    p_bairro_id: bairroId ?? undefined,
-    p_empresa_id: empresaId ?? undefined,
-  });
+  let resultado: { protocolo: string } | null;
+  try {
+    resultado = await comAnon((db) =>
+      db.valor<{ protocolo: string }>(
+        `select public.enviar_submissao_publica(
+           p_token      => $1,
+           p_dados      => $2::jsonb,
+           p_nome       => $3,
+           p_email      => $4,
+           p_bairro_id  => $5,
+           p_empresa_id => $6
+         )`,
+        [
+          entrada.token,
+          JSON.stringify(dados),
+          // Identificação de quem preenche não é mais coletada no formulário público;
+          // a RPC aceita vazio e grava null.
+          '',
+          '',
+          bairroId,
+          empresaId,
+        ],
+      ),
+    );
+  } catch (e) {
+    const mensagem = e instanceof Error ? e.message : 'Não foi possível enviar o formulário.';
+    return { ok: false, erro: mensagem.replace(/^.*?:\s*/, '') };
+  }
 
-  if (error) return { ok: false, erro: error.message.replace(/^.*?:\s*/, '') };
+  if (!resultado) return { ok: false, erro: 'Não foi possível enviar o formulário.' };
 
-  const resultado = data as unknown as { protocolo: string };
   return { ok: true, dados: { protocolo: resultado.protocolo } };
 }

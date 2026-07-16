@@ -6,11 +6,12 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
 import { sanitizarTermoBusca } from '@/lib/busca';
 import { exigirAdmin } from '@/lib/auth';
 import { formatarTelefone } from '@/lib/validadores';
 import { cn } from '@/lib/utils';
+import type { Tables } from '@/types/database.types';
 import { DialogoSecretaria } from './dialogo-secretaria';
 import { LinhaAcoesSecretaria } from './linha-acoes';
 
@@ -21,17 +22,25 @@ export default async function PaginaSecretarias({
 }: {
   searchParams: Promise<{ q?: string }>;
 }) {
-  await exigirAdmin();
+  const perfil = await exigirAdmin();
   const { q } = await searchParams;
-  const supabase = await criarClienteServidor();
 
-  let query = supabase.from('secretarias').select('*').order('nome');
+  let filtro = '';
+  const params: unknown[] = [];
   if (q) {
     const termo = sanitizarTermoBusca(q);
-    if (termo) query = query.or(`nome.ilike.%${termo}%,sigla.ilike.%${termo}%`);
+    if (termo) {
+      params.push(`%${termo}%`);
+      filtro = 'where (nome ilike $1 or sigla ilike $1)';
+    }
   }
 
-  const { data: secretarias } = await query;
+  const { secretarias } = await comUsuario(perfil.id, async (db) => ({
+    secretarias: await db.todas<Tables<'secretarias'>>(
+      `select * from public.secretarias ${filtro} order by nome`,
+      params,
+    ),
+  }));
 
   return (
     <>

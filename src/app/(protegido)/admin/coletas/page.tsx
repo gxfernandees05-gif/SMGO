@@ -2,24 +2,38 @@ import { CalendarClock } from 'lucide-react';
 
 import { CabecalhoPagina } from '@/components/comum/cabecalho-pagina';
 import { EstadoVazio } from '@/components/comum/estado-vazio';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
+import { exigirAdmin } from '@/lib/auth';
 import { DialogoColeta } from './dialogo-coleta';
 import { TabelaColetas } from './tabela-coletas';
 
 export const metadata = { title: 'Coletas' };
 
+type LinhaColeta = {
+  id: string;
+  nome: string;
+  abre_em: string;
+  fecha_em: string;
+  ativo: boolean;
+  form_nome: string | null;
+};
+
 export default async function PaginaColetas() {
-  const supabase = await criarClienteServidor();
+  const perfil = await exigirAdmin();
 
-  const [coletas, forms] = await Promise.all([
-    supabase
-      .from('coletas')
-      .select('id, nome, abre_em, fecha_em, ativo, forms(nome)')
-      .order('abre_em', { ascending: false }),
-    supabase.from('forms').select('id, nome').eq('ativo', true).order('ordem'),
-  ]);
+  const { coletas, forms } = await comUsuario(perfil.id, async (db) => ({
+    coletas: await db.todas<LinhaColeta>(
+      `select c.id, c.nome, c.abre_em, c.fecha_em, c.ativo, f.nome as form_nome
+         from public.coletas c
+         left join public.forms f on f.id = c.form_id
+        order by c.abre_em desc`,
+    ),
+    forms: await db.todas<{ id: string; nome: string }>(
+      'select id, nome from public.forms where ativo order by ordem',
+    ),
+  }));
 
-  const novaColeta = <DialogoColeta forms={forms.data ?? []} />;
+  const novaColeta = <DialogoColeta forms={forms} />;
 
   return (
     <>
@@ -29,7 +43,7 @@ export default async function PaginaColetas() {
         acoes={novaColeta}
       />
 
-      {(coletas.data?.length ?? 0) === 0 ? (
+      {coletas.length === 0 ? (
         <EstadoVazio
           icone={CalendarClock}
           titulo="Nenhuma coleta"
@@ -38,13 +52,13 @@ export default async function PaginaColetas() {
         />
       ) : (
         <TabelaColetas
-          coletas={(coletas.data ?? []).map((c) => ({
+          coletas={coletas.map((c) => ({
             id: c.id,
             nome: c.nome,
             abre_em: c.abre_em,
             fecha_em: c.fecha_em,
             ativo: c.ativo,
-            form_nome: c.forms?.nome ?? '—',
+            form_nome: c.form_nome ?? '—',
           }))}
         />
       )}

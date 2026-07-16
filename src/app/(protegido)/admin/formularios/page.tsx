@@ -5,39 +5,50 @@ import { CabecalhoPagina } from '@/components/comum/cabecalho-pagina';
 import { EstadoVazio } from '@/components/comum/estado-vazio';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
+import { exigirAdmin } from '@/lib/auth';
 import { formatarDataHora, rotular } from '@/lib/formatadores';
+import type { Tables } from '@/types/database.types';
 import { AcoesFormulario } from './acoes-formulario';
 
 export const metadata = { title: 'Formulários' };
 
+type LinhaVersao = Pick<
+  Tables<'form_versions'>,
+  'id' | 'form_id' | 'versao' | 'status' | 'publicada_em' | 'changelog' | 'created_at'
+>;
+
 export default async function PaginaAdminFormularios() {
-  const supabase = await criarClienteServidor();
+  const perfil = await exigirAdmin();
 
-  const { data: formularios } = await supabase
-    .from('forms')
-    .select('id, slug, nome, descricao, ativo, fase_alvo, ordem')
-    .order('ordem');
+  const { formularios, versoes, contagens } = await comUsuario(perfil.id, async (db) => ({
+    formularios: await db.todas<
+      Pick<Tables<'forms'>, 'id' | 'slug' | 'nome' | 'descricao' | 'ativo' | 'fase_alvo' | 'ordem'>
+    >('select id, slug, nome, descricao, ativo, fase_alvo, ordem from public.forms order by ordem'),
+    versoes: await db.todas<LinhaVersao>(
+      `select id, form_id, versao, status, publicada_em, changelog, created_at
+         from public.form_versions
+        order by versao desc`,
+    ),
+    // Contagem no banco — carregar todas as linhas só para contar não escala.
+    contagens: await db.todas<{ form_id: string; total: number }>(
+      'select form_id, count(*)::int as total from public.submissions group by form_id',
+    ),
+  }));
 
-  const { data: versoes } = await supabase
-    .from('form_versions')
-    .select('id, form_id, versao, status, publicada_em, changelog, created_at')
-    .order('versao', { ascending: false });
-
-  const versoesPorForm = new Map<string, NonNullable<typeof versoes>>();
-  for (const v of versoes ?? []) {
+  const versoesPorForm = new Map<string, LinhaVersao[]>();
+  for (const v of versoes) {
     const lista = versoesPorForm.get(v.form_id) ?? [];
     lista.push(v);
     versoesPorForm.set(v.form_id, lista);
   }
 
-  const { data: contagens } = await supabase.from('submissions').select('form_id');
   const submissoesPorForm = new Map<string, number>();
-  for (const s of contagens ?? []) {
-    submissoesPorForm.set(s.form_id, (submissoesPorForm.get(s.form_id) ?? 0) + 1);
+  for (const c of contagens) {
+    submissoesPorForm.set(c.form_id, c.total);
   }
 
-  if (!formularios || formularios.length === 0) {
+  if (formularios.length === 0) {
     return (
       <>
         <CabecalhoPagina titulo="Formulários" />

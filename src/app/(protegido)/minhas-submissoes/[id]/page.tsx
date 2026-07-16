@@ -7,7 +7,7 @@ import { EtiquetaSubmissao } from '@/components/comum/etiquetas';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
 import { exigirUsuario } from '@/lib/auth';
 import { formatarBytes, formatarDataHora } from '@/lib/formatadores';
 import type { SchemaFormulario, ValoresFormulario } from '@/lib/formularios/tipos';
@@ -16,30 +16,59 @@ type Props = { params: Promise<{ id: string }> };
 
 export const metadata = { title: 'Submissão' };
 
+// Um id fora do formato uuid faria a query falhar; para a URL inventada a
+// resposta correta é 404 (o comportamento que o PostgREST tinha).
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type LinhaSubmissao = {
+  id: string;
+  protocolo: string;
+  status: string;
+  dados: unknown;
+  submitted_at: string | null;
+  percentual_preenchimento: number;
+  form_id: string;
+  form_version_id: string;
+  forms: { nome: string } | null;
+  form_versions: { versao: number; schema_snapshot: unknown } | null;
+};
+
+type Anexo = { id: string; nome: string; tamanho_bytes: number; created_at: string };
+
 export default async function PaginaDetalheSubmissao({ params }: Props) {
   const { id } = await params;
-  await exigirUsuario();
-  const supabase = await criarClienteServidor();
+  const perfil = await exigirUsuario();
+
+  if (!UUID_RE.test(id)) notFound();
 
   // O RLS garante que só o autor (ou um admin) chega aqui.
-  const { data: submissao } = await supabase
-    .from('submissions')
-    .select(
-      'id, protocolo, status, dados, submitted_at, percentual_preenchimento, form_id, form_version_id, forms(nome), form_versions(versao, schema_snapshot)',
-    )
-    .eq('id', id)
-    .single();
+  const { submissao, anexos } = await comUsuario(perfil.id, async (db) => ({
+    submissao: await db.uma<LinhaSubmissao>(
+      `select s.id, s.protocolo, s.status, s.dados, s.submitted_at,
+              s.percentual_preenchimento, s.form_id, s.form_version_id,
+              case when f.id is null then null
+                   else json_build_object('nome', f.nome) end as forms,
+              case when v.id is null then null
+                   else json_build_object('versao', v.versao, 'schema_snapshot', v.schema_snapshot) end
+                as form_versions
+         from public.submissions s
+         left join public.forms f         on f.id = s.form_id
+         left join public.form_versions v on v.id = s.form_version_id
+        where s.id = $1`,
+      [id],
+    ),
+    anexos: await db.todas<Anexo>(
+      `select id, nome, tamanho_bytes, created_at
+         from public.arquivos
+        where submission_id = $1 and deleted_at is null`,
+      [id],
+    ),
+  }));
 
   if (!submissao) notFound();
 
   const versao = submissao.form_versions;
   if (!versao?.schema_snapshot) notFound();
-
-  const { data: anexos } = await supabase
-    .from('arquivos')
-    .select('id, nome, tamanho_bytes, created_at')
-    .eq('submission_id', id)
-    .is('deleted_at', null);
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">

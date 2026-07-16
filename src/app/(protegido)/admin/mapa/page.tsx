@@ -3,21 +3,24 @@ import { MapPinOff } from 'lucide-react';
 import { CabecalhoPagina } from '@/components/comum/cabecalho-pagina';
 import { EstadoVazio } from '@/components/comum/estado-vazio';
 import { MapaProjetosLazy } from '@/components/mapa/mapa-projetos-lazy';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import type { ProjetoMapa } from '@/components/mapa/mapa-projetos';
+import { comUsuario } from '@/lib/db';
+import { exigirAdmin } from '@/lib/auth';
 
 export const metadata = { title: 'Mapa' };
 export const revalidate = 60;
 
 export default async function PaginaMapa() {
-  const supabase = await criarClienteServidor();
+  const perfil = await exigirAdmin();
 
-  const { data: projetos } = await supabase.from('vw_projetos_mapa').select('*');
-  const { count: totalProjetos } = await supabase
-    .from('projetos')
-    .select('*', { count: 'exact', head: true })
-    .eq('ativo', true);
+  const { projetos, totalProjetos } = await comUsuario(perfil.id, async (db) => ({
+    projetos: await db.todas<ProjetoMapa>('select * from public.vw_projetos_mapa'),
+    totalProjetos: await db.valor<number>(
+      'select count(*)::int from public.projetos where ativo',
+    ),
+  }));
 
-  const georreferenciados = projetos?.length ?? 0;
+  const georreferenciados = projetos.length;
   const total = totalProjetos ?? 0;
 
   return (
@@ -38,7 +41,7 @@ export default async function PaginaMapa() {
           descricao="Os projetos aparecerão no mapa assim que as coordenadas forem informadas no formulário."
         />
       ) : (
-        <MapaProjetosLazy projetos={projetos ?? []} altura={620} />
+        <MapaProjetosLazy projetos={projetos} altura={620} />
       )}
     </>
   );

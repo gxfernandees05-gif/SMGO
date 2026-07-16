@@ -66,7 +66,7 @@ async function main() {
   await c.query(`update public.profiles set role='admin' where id=$1`, [uAdmin]);
 
   const secretaria = (await c.query(`select id from public.secretarias where sigla='SMGO'`)).rows[0].id;
-  const bairro = (await c.query(`select id from public.bairros where nome='Tijuca'`)).rows[0].id;
+  const bairro = (await c.query(`select id from public.bairros where nome='Centro'`)).rows[0].id;
   const formPlan = (await c.query(`select id from public.forms where slug='projetos-em-planejamento'`)).rows[0].id;
   const formLicit = (await c.query(`select id from public.forms where slug='projetos-em-licitacao'`)).rows[0].id;
 

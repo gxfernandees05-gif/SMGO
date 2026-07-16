@@ -1,7 +1,8 @@
 'use client';
 
-import { useActionState } from 'react';
+import { Suspense, useActionState } from 'react';
 import { useFormStatus } from 'react-dom';
+import { useSearchParams } from 'next/navigation';
 import { Loader2, TriangleAlert } from 'lucide-react';
 
 import { redefinirSenha, type EstadoLogin } from '@/app/actions/auth';
@@ -21,8 +22,11 @@ function Botao() {
   );
 }
 
-export default function PaginaRedefinirSenha() {
+function FormularioRedefinirSenha() {
   const [estado, acao] = useActionState<EstadoLogin, FormData>(redefinirSenha, {});
+  // O token vem do link enviado por e-mail (?token=...) e segue junto com o
+  // formulário — é ele que prova o direito de trocar a senha.
+  const token = useSearchParams().get('token') ?? '';
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-12">
@@ -35,6 +39,7 @@ export default function PaginaRedefinirSenha() {
 
           <CardContent>
             <form action={acao} className="space-y-4">
+              <input type="hidden" name="token" value={token} />
               {estado.erro && (
                 <Alert variant="destructive">
                   <TriangleAlert className="size-4" />
@@ -65,5 +70,14 @@ export default function PaginaRedefinirSenha() {
         </Card>
       </div>
     </main>
+  );
+}
+
+export default function PaginaRedefinirSenha() {
+  // useSearchParams exige um limite de Suspense no build estático.
+  return (
+    <Suspense>
+      <FormularioRedefinirSenha />
+    </Suspense>
   );
 }

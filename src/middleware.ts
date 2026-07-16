@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { atualizarSessao } from '@/lib/supabase/middleware';
+import { COOKIE_SESSAO, verificarToken } from '@/lib/auth/token';
 import { ipDaRequisicao, verificarLimite } from '@/lib/rate-limit';
 
 const ROTAS_PUBLICAS = [
@@ -54,9 +54,14 @@ export async function middleware(request: NextRequest) {
   }
 
   // ---- Sessão --------------------------------------------------------------
-  const { response, user } = await atualizarSessao(request);
+  // Aqui só se verifica a ASSINATURA do cookie (Web Crypto, sem banco): o
+  // middleware roda no runtime Edge e em toda requisição. Revogação (logout,
+  // bloqueio) é conferida contra auth.sessions em obterPerfil(), no servidor.
+  const cookie = request.cookies.get(COOKIE_SESSAO)?.value;
+  const segredo = process.env.SESSION_SECRET;
+  const sessao = cookie && segredo ? await verificarToken(cookie, segredo) : null;
 
-  if (!user && !ehPublica(pathname)) {
+  if (!sessao && !ehPublica(pathname)) {
     const url = request.nextUrl.clone();
     url.pathname = '/login';
     // Preserva o destino para redirecionar de volta após o login.
@@ -64,7 +69,7 @@ export async function middleware(request: NextRequest) {
     return aplicarCabecalhosSeguranca(NextResponse.redirect(url));
   }
 
-  if (user && (pathname === '/login' || pathname === '/')) {
+  if (sessao && (pathname === '/login' || pathname === '/')) {
     const url = request.nextUrl.clone();
     url.pathname = '/inicio';
     return aplicarCabecalhosSeguranca(NextResponse.redirect(url));
@@ -73,7 +78,7 @@ export async function middleware(request: NextRequest) {
   // A verificação de PAPEL (admin vs usuário) fica nos layouts de servidor,
   // via exigirAdmin(). Fazê-la aqui custaria uma query ao banco em toda
   // requisição do middleware, e o layout já é uma barreira obrigatória.
-  return aplicarCabecalhosSeguranca(response);
+  return aplicarCabecalhosSeguranca(NextResponse.next({ request }));
 }
 
 export const config = {

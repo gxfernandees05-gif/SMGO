@@ -5,16 +5,21 @@ import { EstadoVazio } from '@/components/comum/estado-vazio';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { criarClienteServidor } from '@/lib/supabase/server';
+import { comUsuario } from '@/lib/db';
 import { sanitizarTermoBusca } from '@/lib/busca';
 import { exigirAdmin } from '@/lib/auth';
 import { formatarDataHora, rotular, rotuloSecretaria } from '@/lib/formatadores';
 import { cn } from '@/lib/utils';
+import type { Tables } from '@/types/database.types';
 import { DialogoUsuario } from './dialogo-usuario';
 import { LinhaAcoesUsuario } from './linha-acoes';
 import { FiltrosUsuarios } from './filtros';
 
 export const metadata = { title: 'Usuários' };
+
+type LinhaUsuario = Tables<'profiles'> & {
+  secretarias: { nome: string; sigla: string } | null;
+};
 
 const CORES_STATUS: Record<string, string> = {
   ativo: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
@@ -25,31 +30,44 @@ const CORES_STATUS: Record<string, string> = {
 type Busca = { q?: string; papel?: string; status?: string };
 
 export default async function PaginaUsuarios({ searchParams }: { searchParams: Promise<Busca> }) {
-  await exigirAdmin();
+  const perfil = await exigirAdmin();
   const { q, papel, status } = await searchParams;
-  const supabase = await criarClienteServidor();
 
-  const { data: secretarias } = await supabase
-    .from('secretarias')
-    .select('id, nome, sigla')
-    .eq('ativo', true)
-    .order('sigla');
-
-  let query = supabase
-    .from('profiles')
-    .select('*, secretarias(nome, sigla)')
-    .order('nome_completo');
-
-  if (papel === 'admin' || papel === 'usuario') query = query.eq('role', papel);
-  if (status === 'ativo' || status === 'bloqueado' || status === 'pendente') query = query.eq('status', status);
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (papel === 'admin' || papel === 'usuario') {
+    params.push(papel);
+    where.push(`p.role = $${params.length}`);
+  }
+  if (status === 'ativo' || status === 'bloqueado' || status === 'pendente') {
+    params.push(status);
+    where.push(`p.status = $${params.length}`);
+  }
   if (q) {
     const termo = sanitizarTermoBusca(q);
-    if (termo) query = query.or(`nome_completo.ilike.%${termo}%,email.ilike.%${termo}%`);
+    if (termo) {
+      params.push(`%${termo}%`);
+      where.push(`(p.nome_completo ilike $${params.length} or p.email ilike $${params.length})`);
+    }
   }
 
-  const { data: usuarios } = await query;
+  const { secretarias, usuarios } = await comUsuario(perfil.id, async (db) => ({
+    secretarias: await db.todas<Pick<Tables<'secretarias'>, 'id' | 'nome' | 'sigla'>>(
+      'select id, nome, sigla from public.secretarias where ativo order by sigla',
+    ),
+    usuarios: await db.todas<LinhaUsuario>(
+      `select p.*,
+              case when s.id is null then null
+                   else json_build_object('nome', s.nome, 'sigla', s.sigla) end as secretarias
+         from public.profiles p
+         left join public.secretarias s on s.id = p.secretaria_id
+        ${where.length ? `where ${where.join(' and ')}` : ''}
+        order by p.nome_completo`,
+      params,
+    ),
+  }));
 
-  const listaSecretarias = secretarias ?? [];
+  const listaSecretarias = secretarias;
 
   return (
     <>
